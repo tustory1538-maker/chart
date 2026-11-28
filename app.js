@@ -1563,7 +1563,7 @@ function wlNav(dir) {
   if (i < 0 || i >= list.length) return toast(i < 0 ? '첫 종목이에요' : '마지막 종목이에요', 1200);
   if (i === cur) return;
   const w = list[i]; changeSymbol(w.market, w.symbol);
-  const row = wlRowMap.get(w.market + ':' + w.symbol); if (row) row.scrollIntoView({ block: 'nearest' });
+  wlScrollTo(i);
 }
 // 차트 라이브러리의 방향키 동작보다 먼저 가로채기
 window.addEventListener('keydown', e => {
@@ -2138,40 +2138,80 @@ function wlCells(p, w) {
   const sg = p.chg > 0 ? '+' : '';
   return { p: p.c, a: p.amt != null ? sg + trimNum(p.amt) : '', r: sg + (+p.chg).toFixed(2) + '%', v: p.qv != null ? (w && w.market === 'upbit' ? fmtKrw(p.qv) : fmtBig(p.qv)) : '', cls };
 }
-let wlRowMap = new Map(), wlOrderSig = '';
+let wlRowMap = new Map(), wlOrderSig = '', wlView = [], wlRange = '';
+const wlRowH = () => isMobile() ? 48 : 34;
+// 보이는 줄만 그리기 (전체 목록 수백 개여도 화면에 보이는 30~40줄만 DOM에 둠)
 function renderWatchlist() {
-  const st = L && activeCell() ? activeCell().st : {};
-  const l = curList(), items = viewItems(), s = wlSort[l.id] || {};
-  const mainSet = l.auto ? new Set(watchlist.map(w => w.market + ':' + w.symbol)) : null;
+  const l = curList(), s = wlSort[l.id] || {};
+  wlView = viewItems();
   $('#wlPick').innerHTML = `${esc(l.name)} <span class="m">${l.items.length}</span> ▾`;
   $('#wlAdd').style.display = l.auto ? 'none' : '';
   const hd = (k, t) => `<span data-sort="${k}" class="${s.k === k ? 'on' : ''}">${t}${s.k === k ? (s.d > 0 ? ' ▲' : ' ▼') : ''}</span>`;
-  $('#wl').innerHTML = (items.length ? `<div class="wl-head">${hd('name', '종목')}${hd('price', '현재가')}<span class="a">등락</span>${hd('chg', '등락률')}${hd('vol', '거래대금')}<span></span></div>` : '') + items.map(w => {
-    const k = w.market + ':' + w.symbol, c = wlCells(wlPrices[k], w);
-    const cur = w.market === st.market && w.symbol === st.symbol;
-    const btn = l.auto ? `<button class="x st ${mainSet.has(k) ? 'on' : ''}" data-star="${k}" title="관심종목에 추가/빼기">${mainSet.has(k) ? '★' : '☆'}</button>` : `<button class="x" data-del="${k}" title="삭제">×</button>`;
-    return `<div class="wl-row ${cur ? 'cur' : ''}" data-k="${k}">
-      <span class="sn">${w.market === 'upbit' ? `<span class="s">${esc(wlBase(w))}</span><span class="m">${w.symbol.startsWith('KRW-') ? '원화' : esc(w.symbol.split('-')[0])}·업비트</span>` : `<span class="s">${esc(wlBase(w))}</span>${w.symbol.endsWith('USDT') ? '' : `<span class="m">${esc(w.symbol.replace(/^.*?(USDC|FDUSD|BTC|ETH|BNB)$/, '$1'))}</span>`}${w.market === 'spot' && !l.auto ? '<span class="m">현물</span>' : ''}`}</span>
-      <span class="p">${c.p}</span><span class="a">${c.a}</span><span class="c">${c.r}</span><span class="v">${c.v}</span>${btn}</div>`;
-  }).join('') || `<div style="padding:14px;color:var(--muted)">${l.auto ? '불러오는 중…' : '종목 검색창에서 ☆를 누르거나, 위 ＋ 추가로 넣어요'}</div>`;
-  wlRowMap = new Map([...$('#wl').querySelectorAll('.wl-row')].map(r => [r.dataset.k, r]));
-  wlOrderSig = items.map(w => w.symbol).join(',');
+  $('#wl').innerHTML = wlView.length
+    ? `<div class="wl-head">${hd('name', '종목')}${hd('price', '현재가')}<span class="a">등락</span>${hd('chg', '등락률')}${hd('vol', '거래대금')}<span></span></div><div class="wl-virt" style="height:${wlView.length * wlRowH()}px"></div>`
+    : `<div style="padding:14px;color:var(--muted)">${l.auto ? '불러오는 중…' : '종목 검색창에서 ☆를 누르거나, 위 ＋ 추가로 넣어요'}</div>`;
+  wlOrderSig = wlView.map(w => w.symbol).join(',');
+  wlRange = ''; wlPaint(true);
 }
-// 가격이 바뀐 줄만 고치고, 오르면 초록·내리면 빨강으로 깜빡임
+function wlRowHTML(w, i, st, l, mainSet) {
+  const k = w.market + ':' + w.symbol, c = wlCells(wlPrices[k], w);
+  const cur = w.market === st.market && w.symbol === st.symbol;
+  const btn = l.auto ? `<button class="x st ${mainSet.has(k) ? 'on' : ''}" data-star="${k}" title="관심종목에 추가/빼기">${mainSet.has(k) ? '★' : '☆'}</button>` : `<button class="x" data-del="${k}" title="삭제">×</button>`;
+  return `<div class="wl-row ${cur ? 'cur' : ''}" data-k="${k}" style="top:${i * wlRowH()}px">
+    <span class="sn">${w.market === 'upbit' ? `<span class="s">${esc(wlBase(w))}</span><span class="m">${w.symbol.startsWith('KRW-') ? '원화' : esc(w.symbol.split('-')[0])}·업비트</span>` : `<span class="s">${esc(wlBase(w))}</span>${w.symbol.endsWith('USDT') ? '' : `<span class="m">${esc(w.symbol.replace(/^.*?(USDC|FDUSD|BTC|ETH|BNB)$/, '$1'))}</span>`}${w.market === 'spot' && !l.auto ? '<span class="m">현물</span>' : ''}`}</span>
+    <span class="p">${c.p}</span><span class="a">${c.a}</span><span class="c">${c.r}</span><span class="v">${c.v}</span>${btn}</div>`;
+}
+function wlPaint(force) {
+  const box = $('#wl'), virt = box.querySelector('.wl-virt'); if (!virt) { wlRowMap = new Map(); return; }
+  const h = wlRowH(), head = box.querySelector('.wl-head'), top = Math.max(0, box.scrollTop - (head ? head.offsetHeight : 0));
+  const from = Math.max(0, Math.floor(top / h) - 8), to = Math.min(wlView.length, Math.ceil((top + (box.clientHeight || 800)) / h) + 8);
+  const key = from + ':' + to; if (!force && key === wlRange) return;
+  wlRange = key;
+  const st = L && activeCell() ? activeCell().st : {}, l = curList();
+  const mainSet = l.auto ? new Set(watchlist.map(w => w.market + ':' + w.symbol)) : null;
+  let html = '';
+  for (let i = from; i < to; i++) html += wlRowHTML(wlView[i], i, st, l, mainSet);
+  virt.innerHTML = html;
+  wlRowMap = new Map([...virt.children].map(r => [r.dataset.k, r]));
+}
+let wlScrollRaf = 0;
+$('#wl').addEventListener('scroll', () => { if (!wlScrollRaf) wlScrollRaf = requestAnimationFrame(() => { wlScrollRaf = 0; wlPaint(); }); }, { passive: true });
+function wlScrollTo(i) {
+  const box = $('#wl'), h = wlRowH(), head = box.querySelector('.wl-head'), hh = head ? head.offsetHeight : 0;
+  const y = i * h, vis = box.clientHeight - hh;
+  if (y < box.scrollTop) box.scrollTop = y;
+  else if (y + h > box.scrollTop + vis) box.scrollTop = y + h - vis;
+}
+// 시세는 모아뒀다가 한 프레임에 한 번만 화면에 반영 (보이는 줄만)
+const wlDirty = new Map();
+let wlFlushRaf = 0;
 function updateWl(k, prev) {
-  const row = wlRowMap.get(k); if (!row || !row.isConnected) return;
-  const p = wlPrices[k], c = wlCells(p, { market: k.split(':')[0] });
-  const els = [['.p', c.p], ['.a', c.a], ['.c', c.r]].map(([sel, txt]) => { const e = row.querySelector(sel); e.textContent = txt; return e; });
-  row.querySelector('.v').textContent = c.v;
-  if (prev != null && +p.c !== +prev) {
-    const cls = +p.c > +prev ? 'fl-up' : 'fl-dn';
-    els.forEach(e => { e.classList.remove('fl-up', 'fl-dn'); void e.offsetWidth; e.classList.add(cls); });
+  if (!wlDirty.has(k)) wlDirty.set(k, prev);
+  if (!wlFlushRaf) wlFlushRaf = requestAnimationFrame(flushWl);
+}
+function flushWl() {
+  wlFlushRaf = 0;
+  for (const [k, prev] of wlDirty) {
+    const row = wlRowMap.get(k); if (!row) continue;
+    const p = wlPrices[k], c = wlCells(p, { market: k.slice(0, k.indexOf(':')) });
+    const q = row.children; // sn, p, a, c, v, btn
+    if (q[1].textContent !== c.p) q[1].textContent = c.p;
+    if (q[2].textContent !== c.a) q[2].textContent = c.a;
+    if (q[3].textContent !== c.r) q[3].textContent = c.r;
+    if (q[4].textContent !== c.v) q[4].textContent = c.v;
+    if (prev != null && +p.c !== +prev) {
+      // 깜빡임: 애니메이션 이름을 번갈아 바꿔서 다시 시작 (강제 레이아웃 없이)
+      const up = +p.c > +prev, alt = row._fa = !row._fa;
+      const cls = (up ? 'fl-up' : 'fl-dn') + (alt ? '2' : '');
+      for (let j = 1; j <= 3; j++) { q[j].classList.remove('fl-up', 'fl-dn', 'fl-up2', 'fl-dn2'); q[j].classList.add(cls); }
+    }
   }
+  wlDirty.clear();
 }
 function setWlPrice(k, c, open, chg, amt, qv, quiet) {
   const old = wlPrices[k], prev = old ? old.c : null;
   wlPrices[k] = { c: trimNum(c), chg: +chg, amt: amt != null ? +amt : open != null ? c - open : null, qv: qv != null ? +qv : old ? old.qv : null, t: Date.now() };
-  if (!quiet) updateWl(k, prev);
+  if (!quiet && wlRowMap.has(k)) updateWl(k, prev);
 }
 // 실시간 시세: 종목이 많으면 거래소 전체 묶음 스트림 하나로
 function connectWatchlist() {
@@ -2222,7 +2262,7 @@ setTimeout(pollWatchlist, 2500);
 setInterval(() => {
   const s = wlSort[curList().id];
   if (!s || !s.k || s.k === 'name' || document.hidden || $('#right').classList.contains('hide') || rTab !== 'wl') return;
-  if (viewItems().map(w => w.symbol).join(',') !== wlOrderSig) renderWatchlist();
+  if (viewItems().map(w => w.symbol).join(',') !== wlOrderSig) { const t = $('#wl').scrollTop; renderWatchlist(); $('#wl').scrollTop = t; wlPaint(true); }
 }, 3000);
 function toggleWatch(market, symbol, list = editList()) {
   const i = list.items.findIndex(w => w.market === market && w.symbol === symbol);
@@ -2276,7 +2316,7 @@ $('#wlMenu').addEventListener('click', e => {
 });
 if (AUTO_LISTS[wlCur]) loadAutoList(wlCur);
 $('#btnWl').onclick = () => { if (L.wlOpen && rTab === 'wl') L.wlOpen = false; else { L.wlOpen = true; setRTab('wl'); } saveLayout(); applyWl(); };
-function applyWl() { $('#right').classList.toggle('hide', isMobile() ? mView !== 'watch' : !L.wlOpen); applyRTab(); setTimeout(() => cells.forEach(c => c.chart.resize()), 0); }
+function applyWl() { $('#right').classList.toggle('hide', isMobile() ? mView !== 'watch' : !L.wlOpen); applyRTab(); setTimeout(() => { cells.forEach(c => c.chart.resize()); wlPaint(true); }, 0); }
 
 // ───────── 알림 (앱이 켜져 있는 동안 실시간 감시 → 소리·팝업·시스템 알림) ─────────
 const AL_OPS = {
@@ -2599,7 +2639,7 @@ function applyRTab() {
   $('#btnAlert').classList.toggle('on', !isMobile() && L && L.wlOpen && rTab === 'al');
   $('#btnWl').classList.toggle('on', !isMobile() && L && L.wlOpen && rTab === 'wl');
 }
-function setRTab(t) { rTab = t; LS.set('rtab', t); applyRTab(); }
+function setRTab(t) { rTab = t; LS.set('rtab', t); applyRTab(); if (t === 'wl') setTimeout(() => wlPaint(true), 0); }
 $('#rtabs').addEventListener('click', e => { const b = e.target.closest('[data-rt]'); if (b) setRTab(b.dataset.rt); });
 function renderAlerts() {
   const active = AL.list.filter(a => a.on).length;
@@ -3090,7 +3130,7 @@ if (innerWidth < 700 && !LS.get('seen', false)) { L.wlOpen = false; applyWl(); }
 LS.set('seen', true);
 Sync.init();
 if (MOCK) toast('테스트 모드 (가짜 데이터)');
-window.__AL = AL; window.__feeds = Feeds; window.__alertsChanged = alertsChanged;
+window.__wl = { setWlPrice, renderWatchlist, autoItems, setWlCur }; window.__AL = AL; window.__feeds = Feeds; window.__alertsChanged = alertsChanged;
 window.__cells = () => cells; window.__L = () => L; window.__sync = Sync;
 Object.defineProperty(window, '__chart', { get: () => activeCell().chart });
 })();

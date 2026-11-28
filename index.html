@@ -67,7 +67,7 @@
   .gridpick button.on{border-color:var(--accent)}
   #indEdit .lvrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
   #indEdit .lvrow input[type=number]{width:70px}
-  #right{width:360px;border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column}
+  #right{min-height:0;overflow:hidden;width:360px;border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column}
   #right.hide{display:none}
   #right h3{margin:0;padding:10px 12px;font-size:13px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)}
   #wl{overflow-y:auto;flex:1}
@@ -75,9 +75,11 @@
   .wl-head{cursor:default;font-size:11px;color:var(--muted);padding-top:5px;padding-bottom:5px} .wl-head span{text-align:right} .wl-head span:first-child{text-align:left}
   .wl-row .a{text-align:right;font-size:12px}
   .wl-row .p,.wl-row .a,.wl-row .c{color:var(--text)}
-  .wl-row .fl-up{animation:flu .8s ease-out} .wl-row .fl-dn{animation:fld .8s ease-out}
+  .wl-row .fl-up{animation:flu .8s ease-out} .wl-row .fl-dn{animation:fld .8s ease-out} .wl-row .fl-up2{animation:flu2 .8s ease-out} .wl-row .fl-dn2{animation:fld2 .8s ease-out}
   @keyframes flu{0%,45%{color:var(--up)}100%{color:var(--text)}}
   @keyframes fld{0%,45%{color:var(--down)}100%{color:var(--text)}}
+  @keyframes flu2{0%,45%{color:var(--up)}100%{color:var(--text)}}
+  @keyframes fld2{0%,45%{color:var(--down)}100%{color:var(--text)}}
   .wl-row:hover{background:var(--panel2)} .wl-row.cur{background:var(--panel2)}
   .wl-row .s{font-weight:600} .m{font-size:10px;color:var(--muted);margin-left:3px} .wl-row .sn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .wl-row .p{text-align:right;font-variant-numeric:tabular-nums} .wl-row .c{text-align:right;font-variant-numeric:tabular-nums}
@@ -236,7 +238,7 @@
   #alCnt{display:inline-block;min-width:16px;font-size:11px;background:var(--accent);color:#fff;border-radius:8px;padding:0 4px;margin-left:2px}
   #alCnt:empty{display:none}
   .rpane{display:flex;flex-direction:column;flex:1;min-height:0;overflow-y:auto}
-  #wlPane #wl{flex:1}
+  #wlPane{overflow:hidden} #wlPane #wl{flex:1;min-height:0;overflow-y:auto}
   #alPane h3 span{display:flex;gap:2px}
   #alPane h3 button{padding:4px 6px;font-size:12px}
   .al-row{display:flex;gap:6px;padding:8px 8px 8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
@@ -293,6 +295,11 @@
   .lgfold{position:absolute;left:3px;top:5px;z-index:6;width:20px;height:20px;padding:0;display:flex;align-items:center;justify-content:center;font-size:12px;line-height:20px;color:var(--muted);background:transparent;border-radius:4px}
   .lgfold:hover{background:var(--panel2);color:var(--text)}
   body.mobile .lgfold{width:22px;height:22px;font-size:14px}
+  .wl-virt{position:relative}
+  .wl-virt .wl-row{position:absolute;left:0;right:0;height:34px;box-sizing:border-box;padding-top:0;padding-bottom:0}
+  body.mobile #right .wl-virt .wl-row{height:48px;padding-top:0;padding-bottom:0}
+  .wl-head{position:sticky;top:0;z-index:2;background:var(--panel)}
+  .wl-row .sn{white-space:nowrap;overflow:hidden}
 </style>
 </head>
 <body>
