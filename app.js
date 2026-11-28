@@ -2259,12 +2259,23 @@ const TYPE_ICON = {
   ohlc: '<svg viewBox="0 0 24 24"><path d="M8 4v16M5 8h3M8 16h3M16 6v14M13 9h3M16 17h3"/></svg>',
   area: '<svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 3 6-8 3 3v11H3z" fill="currentColor" opacity=".35"/><path d="M3 17l5-6 4 3 6-8 3 3"/></svg>'
 };
+// 차트 종류: ☆ 누른 것만 위쪽 바에 따로 (트뷰 즐겨찾기처럼)
+const typeFavs = () => LS.get('typeFav', []);
 function renderTypeMenu() {
-  const opts = SET_TABS[0].items[0].opts;
-  $('#typeMenu').innerHTML = `<div class="t">차트 종류</div>` + opts.map(([v, l]) => `<div class="row ${L.settings.chartType === v ? 'cur' : ''}" data-type="${v}"><span class="fi">${TYPE_ICON[v]}</span><span style="flex:1">${l}</span></div>`).join('');
+  const opts = SET_TABS[0].items[0].opts, fav = typeFavs();
+  $('#typeMenu').innerHTML = `<div class="t">차트 종류 <span class="m">☆ = 위쪽 바에 고정</span></div>` + opts.map(([v, l]) => `<div class="row ${L.settings.chartType === v ? 'cur' : ''}" data-type="${v}"><span class="fi">${TYPE_ICON[v]}</span><span style="flex:1">${l}</span><button class="tfav ${fav.includes(v) ? 'on' : ''}" data-fav="${v}" title="위쪽 바에 고정">${fav.includes(v) ? '★' : '☆'}</button></div>`).join('');
 }
-$('#typeMenu').addEventListener('click', e => { const r = e.target.closest('[data-type]'); if (!r) return; setVal('chartType', r.dataset.type); updateTypeBtn(); closeMenus(); });
-function updateTypeBtn() { $('#btnType').innerHTML = TYPE_ICON[L.settings.chartType] || TYPE_ICON.candle_solid; }
+$('#typeMenu').addEventListener('click', e => {
+  const f = e.target.closest('[data-fav]');
+  if (f) { e.stopPropagation(); const v = f.dataset.fav, fav = typeFavs(), i = fav.indexOf(v); i >= 0 ? fav.splice(i, 1) : fav.push(v); LS.set('typeFav', fav); renderTypeMenu(); updateTypeBtn(); return; }
+  const r = e.target.closest('[data-type]'); if (!r) return; setVal('chartType', r.dataset.type); updateTypeBtn(); closeMenus();
+});
+function updateTypeBtn() {
+  $('#btnType').innerHTML = TYPE_ICON[L.settings.chartType] || TYPE_ICON.candle_solid;
+  const opts = SET_TABS[0].items[0].opts, fav = opts.filter(([v]) => typeFavs().includes(v));
+  $('#typeFavs').innerHTML = fav.map(([v, l]) => `<button data-ft="${v}" class="${L.settings.chartType === v ? 'on' : ''}" title="${esc(l)}">${TYPE_ICON[v]}</button>`).join('');
+}
+$('#typeFavs').addEventListener('click', e => { const b = e.target.closest('[data-ft]'); if (b) { setVal('chartType', b.dataset.ft); updateTypeBtn(); } });
 
 // ───────── 앱 설치 · 백업 ─────────
 let installEvt = null;
@@ -2294,7 +2305,7 @@ function dataTabHTML() {
     <p class="note">레이아웃·작도·지표·관심종목은 기기마다 따로 저장돼요. 내보낸 파일을 다른 기기에서 가져오면 똑같이 옮겨져요.</p>
     <div class="srow btns"><button id="btnExport">⬇ 내보내기</button><button id="btnImport">⬆ 가져오기</button><input type="file" id="importFile" accept=".json,application/json" hidden></div>`;
 }
-const BACKUP_KEY = /^(layouts|curLayout|layout:|draw:|watchlist|wlSort$|toolStyle:|tpl:|groupCur|alerts$)/;
+const BACKUP_KEY = /^(layouts|curLayout|layout:|draw:|watchlist|wlSort$|toolStyle:|tpl:|groupCur|alerts$|typeFav$)/;
 function bindDataTab() {
   if ($('#syncOn')) $('#syncOn').onclick = async () => {
     const t = $('#syncToken').value.trim(); if (!t) return;
@@ -3248,7 +3259,7 @@ const Sync = (() => {
   // 동기화 규칙: ① 항상 먼저 받아오고 그다음 올림 ② 시계 대신 버전 번호(v)로 판단
   // ③ 저장 항목(관심종목·레이아웃·종목별 작도·도구 스타일…)마다 따로 비교해서 바뀐 것만 반영
   // ④ 같은 항목을 양쪽에서 바꿨으면 나중에 바꾼 쪽 우선
-  const SYNC_KEY = /^(layouts|layout:|draw:|watchlist|wlSort$|toolStyle:|tpl:|groupCur|alerts$)/; // curLayout은 기기마다 따로
+  const SYNC_KEY = /^(layouts|layout:|draw:|watchlist|wlSort$|toolStyle:|tpl:|groupCur|alerts$|typeFav$)/; // curLayout은 기기마다 따로
   const FILE = 'my-chart-sync.json', DESC = 'my-chart sync (내 차트 동기화 데이터)';
   const API = 'https://api.github.com';
   let busy = false, timer = null, timer2 = null, started = false, again = false;
@@ -3291,6 +3302,7 @@ const Sync = (() => {
       if (!listById(wlCur)) wlCur = 'main';
       renderWatchlist(); connectWatchlist();
     }
+    if (keys.includes('typeFav')) updateTypeBtn();
     if (keys.includes('alerts')) { AL.list = LS.get('alerts', []); AL.rt = {}; renderAlerts(); syncFeeds(); cells.forEach(c => c.renderAlertMarks()); }
     if (keys.includes('groupCur')) { Object.keys(groupCur).forEach(k => delete groupCur[k]); Object.assign(groupCur, LS.get('groupCur', {})); renderLeft(); }
     if (keys.includes('layouts') || keys.includes('layout:' + curLayout)) {

@@ -338,6 +338,11 @@
   .cell.cur-nwse .cv,.cell.cur-nwse .cv *{cursor:nwse-resize!important}
   #starMenu{min-width:200px} #starMenu .ck{color:var(--accent);font-weight:700;width:16px;text-align:center}
   body.mobile #starMenu .row{padding:11px 10px;font-size:15px}
+  #typeFavs{display:inline-flex;gap:1px}
+  #typeFavs button{padding:4px 5px;display:inline-flex;color:var(--muted)} #typeFavs button.on{color:var(--accent)}
+  #typeFavs svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.6}
+  #typeMenu .tfav{padding:0 4px;color:var(--muted);font-size:15px} #typeMenu .tfav.on{color:#f7c948}
+  body.mobile #typeFavs button{padding:4px 3px}
 </style>
 </head>
 <body>
@@ -355,7 +360,7 @@
     <div class="sep donly"></div>
     <div id="tfs" class="donly"></div>
     <div class="sep donly"></div>
-    <button id="btnType" title="차트 종류"></button>
+    <button id="btnType" title="차트 종류"></button><span id="typeFavs"></span>
     <button id="btnInd" class="donly">ƒ 지표</button>
     <button id="btnReplay" class="donly">⏪ 리플레이</button>
     <button id="btnSettings" class="donly">⚙ 설정</button>
