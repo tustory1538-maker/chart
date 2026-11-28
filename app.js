@@ -1366,7 +1366,7 @@ function openSymPanel(prefill = '') {
   p.style.left = Math.max(4, Math.min(r.left, innerWidth - 470)) + 'px';
   p.classList.add('show');
   $('#symSearch').value = prefill;
-  $('#symSearch').focus();
+  if (!isMobile() || prefill) $('#symSearch').focus(); else $('#symSearch').blur(); // 폰은 검색칸을 눌러야 키보드가 뜸
   renderSymList();
 }
 async function renderSymList() {
@@ -2067,6 +2067,11 @@ $('#btnLayout').onclick = e => { e.stopPropagation(); toggleMenu($('#layMenu'), 
 $('#btnGrid').onclick = e => { e.stopPropagation(); toggleMenu($('#gridMenu'), e.currentTarget, renderGridMenu); };
 document.querySelectorAll('.menu').forEach(m => m.addEventListener('click', e => e.stopPropagation()));
 document.addEventListener('click', e => { if (!e.target.closest('.menu')) closeMenus(); });
+// 차트는 터치를 직접 처리해서 click이 안 생김 → 손가락이 닿는 순간 메뉴 닫기 (메뉴 여는 버튼은 제외)
+document.addEventListener('pointerdown', e => {
+  if (e.target.closest('.menu, #top button, #wlPick, .sheet, .modal')) return;
+  closeMenus();
+}, true);
 
 // ───────── 관심종목 (여러 목록 · 바이낸스 전체 목록 · 정렬) ─────────
 const wlPrices = {};
