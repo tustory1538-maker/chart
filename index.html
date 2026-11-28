@@ -336,6 +336,8 @@
   .cell.cur-ns .cv,.cell.cur-ns .cv *{cursor:ns-resize!important}
   .cell.cur-ew .cv,.cell.cur-ew .cv *{cursor:ew-resize!important}
   .cell.cur-nwse .cv,.cell.cur-nwse .cv *{cursor:nwse-resize!important}
+  #starMenu{min-width:200px} #starMenu .ck{color:var(--accent);font-weight:700;width:16px;text-align:center}
+  body.mobile #starMenu .row{padding:11px 10px;font-size:15px}
 </style>
 </head>
 <body>
@@ -454,6 +456,7 @@
 </div>
 <div class="menu" id="ctxMenu"></div>
 <div class="menu" id="wlMenu"></div>
+<div class="menu" id="starMenu"></div>
 <div class="menu" id="tfInput"><div class="t">타임프레임 바꾸기</div><input id="tfInputBox" type="text" spellcheck="false" autocomplete="off" placeholder="예: 5, 60, 4h, 1d"><div class="m" style="padding:4px 2px 0">숫자만 = 분 · Enter로 적용</div></div>
 <div id="alPops"></div>
 <div id="toast"></div>

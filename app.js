@@ -2462,7 +2462,9 @@ function listById(id) {
   const l = wlLists.find(x => x.id === id); return l ? { ...l, editable: true } : null;
 }
 function curList() { return listById(wlCur) || listById('main'); }
-function editList() { const l = curList(); return l.editable ? l : listById('main'); }
+const myLists = () => [listById('main'), ...wlLists.map(l => listById(l.id))];
+// 자동 목록을 보고 있을 땐 마지막으로 넣었던 목록에 추가 (Alt+W·검색 ☆ 포함)
+function editList() { const l = curList(); return l.editable ? l : (listById(LS.get('wlTarget', 'main')) || listById('main')); }
 function saveList(l) {
   if (l.id === 'main') { watchlist = l.items; LS.set('watchlist', watchlist); }
   else { const x = wlLists.find(y => y.id === l.id); if (x) { x.items = l.items; LS.set('watchlists', wlLists); } }
@@ -2531,7 +2533,7 @@ function renderWatchlist() {
 function wlRowHTML(w, i, st, l, mainSet) {
   const k = w.market + ':' + w.symbol, c = wlCells(wlPrices[k], w);
   const cur = w.market === st.market && w.symbol === st.symbol;
-  const btn = l.auto ? `<button class="x st ${mainSet.has(k) ? 'on' : ''}" data-star="${k}" title="관심종목에 추가/빼기">${mainSet.has(k) ? '★' : '☆'}</button>` : `<button class="x" data-del="${k}" title="삭제">×</button>`;
+  const btn = l.auto ? `<button class="x st ${mainSet.has(k) ? 'on' : ''}" data-star="${k}" title="내 목록에 추가/빼기">${mainSet.has(k) ? '★' : '☆'}</button>` : `<button class="x" data-del="${k}" title="삭제">×</button>`;
   return `<div class="wl-row ${cur ? 'cur' : ''}" data-k="${k}" style="top:${i * wlRowH()}px">
     <span class="sn">${w.market === 'upbit' ? `<span class="s">${esc(wlBase(w))}</span><span class="m">${w.symbol.startsWith('KRW-') ? '원화' : esc(w.symbol.split('-')[0])}·업비트</span>` : `<span class="s">${esc(wlBase(w))}</span>${w.symbol.endsWith('USDT') ? '' : `<span class="m">${esc(w.symbol.replace(/^.*?(USDC|FDUSD|BTC|ETH|BNB)$/, '$1'))}</span>`}${w.market === 'spot' && !l.auto ? '<span class="m">현물</span>' : ''}`}</span>
     <span class="p">${c.p}</span><span class="a">${c.a}</span><span class="c">${c.r}</span><span class="v">${c.v}</span>${btn}</div>`;
@@ -2543,7 +2545,7 @@ function wlPaint(force) {
   const key = from + ':' + to; if (!force && key === wlRange) return;
   wlRange = key;
   const st = L && activeCell() ? activeCell().st : {}, l = curList();
-  const mainSet = l.auto ? new Set(watchlist.map(w => w.market + ':' + w.symbol)) : null;
+  const mainSet = l.auto ? new Set(myLists().flatMap(x => x.items.map(w => w.market + ':' + w.symbol))) : null; // 내 목록 중 하나라도 들어 있으면 ★
   let html = '';
   for (let i = from; i < to; i++) html += wlRowHTML(wlView[i], i, st, l, mainSet);
   virt.innerHTML = html;
@@ -2655,7 +2657,11 @@ $('#wl').addEventListener('click', e => {
     LS.set('wlSort', wlSort); renderWatchlist(); return;
   }
   const star = e.target.closest('[data-star]');
-  if (star) { e.stopPropagation(); const [m, s] = star.dataset.star.split(':'); const added = toggleWatch(m, s, listById('main')); toast(added ? '관심종목에 추가 ★' : '관심종목에서 뺐어요'); return; }
+  if (star) {
+    e.stopPropagation(); const [m, s] = star.dataset.star.split(':');
+    if (!wlLists.length) { const added = toggleWatch(m, s, listById('main')); toast(added ? '관심종목에 추가 ★' : '관심종목에서 뺐어요'); return; }
+    openStarMenu(star, m, s); return;
+  }
   const del = e.target.closest('[data-del]');
   if (del) { e.stopPropagation(); const [m, s] = del.dataset.del.split(':'); toggleWatch(m, s, curList()); return; }
   const r = e.target.closest('[data-k]'); if (!r) return;
@@ -2667,6 +2673,30 @@ $('#wlAdd').onclick = () => {
   if (l.items.some(w => w.market === st.market && w.symbol === st.symbol)) return toast('이미 있어요');
   toggleWatch(st.market, st.symbol, l);
 };
+// ☆ 누르면: 어느 목록에 넣을지 고르기 (여러 개 동시에 가능)
+let starTarget = null;
+function renderStarMenu() {
+  const { m, s } = starTarget, has = l => l.items.some(w => w.market === m && w.symbol === s);
+  $('#starMenu').innerHTML = `<div class="t">${esc(s.replace(/USDT$/, ''))} · 넣을 목록</div>` +
+    myLists().map(l => `<div class="row" data-sl="${l.id}"><span>${esc(l.name)}</span><span class="${has(l) ? 'ck on' : 'ck'}">${has(l) ? '✓' : ''}</span></div>`).join('');
+}
+function openStarMenu(btn, m, s) {
+  starTarget = { m, s };
+  closeMenus(); renderStarMenu();
+  const r = btn.getBoundingClientRect(), mm = $('#starMenu');
+  mm.classList.add('show');
+  mm.style.left = Math.max(4, Math.min(r.right - mm.offsetWidth, innerWidth - mm.offsetWidth - 6)) + 'px';
+  mm.style.top = (r.bottom + mm.offsetHeight + 8 > innerHeight ? r.top - mm.offsetHeight - 4 : r.bottom + 4) + 'px';
+}
+$('#starMenu').addEventListener('click', e => {
+  e.stopPropagation();
+  const r = e.target.closest('[data-sl]'); if (!r || !starTarget) return;
+  const l = listById(r.dataset.sl); if (!l) return;
+  const added = toggleWatch(starTarget.m, starTarget.s, l);
+  if (added) LS.set('wlTarget', l.id);
+  toast(added ? `"${l.name}"에 추가 ★` : `"${l.name}"에서 뺐어요`, 1500);
+  renderStarMenu();
+});
 // 목록 고르기 · 만들기 · 이름 바꾸기 · 삭제
 function renderWlMenu() {
   const row = (id, name, n) => `<div class="row ${id === wlCur ? 'cur' : ''}" data-wl="${id}"><span>${esc(name)}</span><span class="m">${n}</span></div>`;
