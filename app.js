@@ -28,14 +28,14 @@ const MAIN_INDS = ['MA','EMA','SMA','BOLL','SAR','BBI','NWE','WICK','CM','BGM'];
 const SUB_INDS = ['VOL','RSI','STOCH','MACD','KDJ','CCI','OBV','DMI','WR','ROC','MTM','TRIX','BIAS'];
 const IND_NAMES = { MA:'이동평균', EMA:'지수이동평균', SMA:'평활이동평균', BOLL:'볼린저밴드', SAR:'파라볼릭 SAR', BBI:'BBI', NWE:'나다라야-왓슨 엔벨로프', WICK:'꼬리받기 백테스트 (RSI·CCI 지정가)', CM:'캔들매매법 (기준선·깊이·구간·캔들군 신호)', BGM:'변곡매매 지표 Pro', VOL:'거래량', RSI:'RSI', STOCH:'스토캐스틱 (슬로우)', MACD:'MACD', KDJ:'KDJ', CCI:'CCI', OBV:'OBV', DMI:'DMI', WR:'윌리엄스 %R', ROC:'ROC', MTM:'모멘텀', TRIX:'TRIX', BIAS:'이격도' };
 const VAR_PARAMS = ['MA','EMA','SMA','RSI','WR','BIAS'];
-const PARAM_NAMES = { BGM: ['신호 판단용 하이킨아시', '청산맵 민감도 1', '청산맵 민감도 2'], CM: ['적깊 비율 (파동 높이 대비)', '손익비', '최대 보유 봉 수', '최대 손절 %', '방향 (1=양쪽, 2=매수, 3=매도)', '위치 필터 (1=켬, 0=끔)', '무효 신호 표시 (1=켬, 0=끔)'], WICK: ['RSI 기준(롱≤, 숏≥100-값)', 'CCI 기준(±)', '지정가 간격 %', '대기 봉 수', '손절 ATR 배수', '손익비', '최대 보유 봉 수', '24h 거래대금 하한(백만)', '방향 (1=양쪽, 2=롱, 3=숏)'], NWE: ['대역폭', '배수', '리페인트'], STOCH: ['%K 기간', '%K 스무딩', '%D 기간'], BOLL: ['기간', '표준편차'], MACD: ['단기', '장기', '시그널'], KDJ: ['기간', 'K', 'D'] };
+const PARAM_NAMES = { BGM: ['신호 판단용 하이킨아시', '청산맵 민감도 1', '청산맵 민감도 2', '🚀/💥 신호 표시'], CM: ['적깊 비율 (파동 높이 대비)', '손익비', '최대 보유 봉 수', '최대 손절 %', '방향 (1=양쪽, 2=매수, 3=매도)', '위치 필터 (1=켬, 0=끔)', '무효 신호 표시 (1=켬, 0=끔)'], WICK: ['RSI 기준(롱≤, 숏≥100-값)', 'CCI 기준(±)', '지정가 간격 %', '대기 봉 수', '손절 ATR 배수', '손익비', '최대 보유 봉 수', '24h 거래대금 하한(백만)', '방향 (1=양쪽, 2=롱, 3=숏)'], NWE: ['대역폭', '배수', '리페인트'], STOCH: ['%K 기간', '%K 스무딩', '%D 기간'], BOLL: ['기간', '표준편차'], MACD: ['단기', '장기', '시그널'], KDJ: ['기간', 'K', 'D'] };
 // 오실레이터 기준선 기본값 (상단·중단·하단)
 // 지표별 기본 선 색 (트뷰 원본과 같게)
 const IND_LINE_DEF = {
   NWE: [{ color: '#089981', size: 1 }, { color: '#F23645', size: 1 }],
   BGM: [{ color: '#FFEB3B', size: 1 }, { color: '#FFFFFF', size: 1 }, { color: '#FFFFFF', size: 1 }, { color: '#00B5E2', size: 2 }, { color: '#4DBF56', size: 2 }]
 };
-const PARAM_BOOL = { NWE: [2], BGM: [0, 1, 2] }; // 켬/끔 체크박스로 보여줄 파라미터
+const PARAM_BOOL = { NWE: [2], BGM: [0, 1, 2, 3] }; // 켬/끔 체크박스로 보여줄 파라미터
 const LEVEL_DEF = { RSI: [70, 50, 30], STOCH: [80, 50, 20], KDJ: [80, 50, 20], CCI: [100, 0, -100], WR: [-20, -50, -80], MACD: [0], ROC: [0], MTM: [0], TRIX: [0], BIAS: [0] };
 const FIXED_RANGE = { RSI: [0, 100], STOCH: [0, 100] };
 const DRAW_GROUP = 'draw';
@@ -477,7 +477,7 @@ const BGM_CONDS = [
   ['bandUp', '밴드 상단 터치'], ['bandDn', '밴드 하단 터치'], ['band', '밴드 상/하단 터치'], ['newBar', '캔들 갱신 (봉 마감마다)']
 ];
 registerIndicator({
-  name: 'BGM', shortName: '변곡매매 지표 Pro', calcParams: [1, 1, 0], series: 'price', precision: 2,
+  name: 'BGM', shortName: '변곡매매 지표 Pro', calcParams: [1, 1, 0, 1], series: 'price', precision: 2,
   figures: [
     { key: 'sw', title: '스위칭: ', type: 'line' }, { key: 'upper', title: '상단: ', type: 'line' }, { key: 'lower', title: '하단: ', type: 'line' },
     { key: 'e50', title: 'EMA50: ', type: 'line' }, { key: 'e200', title: 'EMA200: ', type: 'line' }
@@ -1196,6 +1196,7 @@ class Cell {
         for (let i = Math.max(0, vr.from - 1); i < Math.min(res.length, vr.to + 1); i++) {
           const r = res[i], k = list[i]; if (!r || !r.c || !k) continue;
           const x = xAxis.convertToPixel(i);
+          if ((indicator.calcParams[3] ?? 1) < 1) break; // 신호 표시 끔 (알림은 그대로)
           if (r.c.short) { ctx.textBaseline = 'bottom'; ctx.fillText('💥', x, yAxis.convertToPixel(k.high) - 3); }
           if (r.c.long) { ctx.textBaseline = 'top'; ctx.fillText('🚀', x, yAxis.convertToPixel(k.low) + 3); }
         }
@@ -2061,7 +2062,8 @@ function renderIndEdit() {
   const cell = activeCell(), box = $('#indEdit'), n = indSel;
   const ind = n && cell.chart.getIndicators({ name: n })[0];
   if (!ind) { box.innerHTML = `<div class="empty">왼쪽에서 지표를 체크해서 켜고,<br>이름을 눌러 설정을 바꿔요.</div>`; return; }
-  const params = ind.calcParams || [];
+  const params = (ind.calcParams || []).slice();
+  if (n === 'BGM') while (params.length < 4) params.push([1, 1, 0, 1][params.length]); // 예전에 저장된 설정엔 '신호 표시' 칸이 없음
   const lineFigs = (ind.figures || []).filter(f => f.type === 'line');
   const base = cell.chart.getStyles().indicator.lines;
   const cur = cell.st.indStyles[n] || [];
