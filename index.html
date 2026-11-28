@@ -307,6 +307,14 @@
   #dsBody .dr{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
   #dsBody .ck{display:inline-flex;align-items:center;gap:5px;margin-right:10px}
   #dsBody input[type=range]{width:140px}
+  #dsTabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--line)}
+  #dsTabs button{border-radius:0;padding:9px 12px;color:var(--muted)} #dsTabs button.on{color:var(--text);box-shadow:inset 0 -2px 0 var(--accent);background:none}
+  #dsBody .dr.col{flex-direction:column;align-items:stretch} #dsBody textarea{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:6px;font:inherit;resize:vertical}
+  #dsBody .ctl{display:inline-flex;gap:6px;align-items:center} #dsBody .mini{border:1px solid var(--line);padding:2px 6px;font-size:11px}
+  #dsBody .note{color:var(--muted);font-size:12px;padding:8px 0}
+  #dsBody input[type=datetime-local]{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:3px 6px;color:var(--text)}
+  #dsBody input[type=number]{width:110px}
+  #dsTpl{max-width:150px}
   .fibgrid{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;padding:8px 0;border-bottom:1px solid var(--line)}
   .fibgrid .fl{display:flex;align-items:center;gap:6px}
   .fibgrid input[type=number]{width:80px}
@@ -314,6 +322,16 @@
   #dsBox .ft button{border:1px solid var(--line);padding:6px 14px}
   body.mobile #dsBox{width:100vw;height:100%;max-height:none;border-radius:0}
   body.mobile .fibgrid{grid-template-columns:1fr}
+  #otModal{background:rgba(0,0,0,.25)}
+  #otBox{width:min(420px,96vw);max-height:80vh;background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;overflow:hidden}
+  #otBox .hd{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--line);font-weight:700}
+  #otBody{overflow-y:auto}
+  .ot-row{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line);cursor:pointer}
+  .ot-row:hover,.ot-row.sel{background:var(--panel2)}
+  .ot-i svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .ot-n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ot-row button{padding:2px 5px;font-size:13px}
+  body.mobile #otBox{width:100vw;height:100%;max-height:none;border-radius:0} body.mobile .ot-row{padding:12px 12px}
 </style>
 </head>
 <body>
@@ -420,8 +438,15 @@
 <div id="dsModal" class="modal">
   <div id="dsBox">
     <div class="hd"><span id="dsTitle">설정</span><button id="dsClose">✕</button></div>
+    <div id="dsTabs"></div>
     <div id="dsBody"></div>
-    <div class="ft"><button id="dsReset">기본값</button><span style="flex:1"></span><button id="dsCancel">취소</button><button id="dsOk" class="pri">확인</button></div>
+    <div class="ft"><select id="dsTpl"></select><button id="dsReset">기본값</button><span style="flex:1"></span><button id="dsCancel">취소</button><button id="dsOk" class="pri">확인</button></div>
+  </div>
+</div>
+<div id="otModal" class="modal">
+  <div id="otBox">
+    <div class="hd"><span id="otTitle">작도 목록</span><button id="otClose">✕</button></div>
+    <div id="otBody"></div>
   </div>
 </div>
 <div class="menu" id="ctxMenu"></div>

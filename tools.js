@@ -46,6 +46,66 @@ const ptLabel = (c, i, text, col) => { const hi = isHigh(c, i); return lbl(c[i].
 
 const reg = t => registerOverlay(Object.assign({ needDefaultPointFigure: true, needDefaultXAxisFigure: true, needDefaultYAxisFigure: true }, t));
 
+// ═════ 공통: 도구 옵션 · 회전 글자 · 정보 상자 ═════
+const OPT = (o, k, d) => { const v = (stOf(o).o || {})[k]; return v === undefined ? d : v; };
+const FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+// 여러 줄 · 회전 · 굵게/기울임 · 배경 상자까지 되는 글자
+klinecharts.registerFigure({
+  name: 'rtext', checkEventOn: () => false,
+  draw: (ctx, a, s) => {
+    const lines = String(a.text || '').split('\n'), size = +s.size || 14, lh = Math.round(size * 1.3), pad = s.bg ? 5 : 0;
+    ctx.save(); ctx.translate(a.x, a.y); if (a.angle) ctx.rotate(a.angle);
+    ctx.font = `${s.italic ? 'italic ' : ''}${s.bold ? 'bold ' : ''}${size}px ${FONT}`;
+    const w = Math.max(...lines.map(t => ctx.measureText(t).width)), h = lh * lines.length;
+    const left = a.align === 'right' ? -w : a.align === 'center' ? -w / 2 : 0;
+    const top = a.baseline === 'bottom' ? -h : a.baseline === 'middle' ? -h / 2 : 0;
+    if (s.bg) { ctx.fillStyle = s.bg; rr(ctx, left - pad, top - pad, w + pad * 2, h + pad * 2, 4); ctx.fill(); if (s.border) { ctx.strokeStyle = s.border; ctx.lineWidth = 1; ctx.stroke(); } }
+    ctx.fillStyle = s.color || '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    lines.forEach((t, i) => { const lw = ctx.measureText(t).width, lx = a.align === 'right' ? -lw : a.align === 'center' ? -lw / 2 : 0; ctx.fillText(t, lx, top + lh * i + lh / 2); });
+    ctx.restore();
+  }
+});
+// 정보 상자: 글자 길이에 맞춰 크기가 정해지는 색 상자 (측정·통계용)
+klinecharts.registerFigure({
+  name: 'infoBox', checkEventOn: () => false,
+  draw: (ctx, a, s) => {
+    const lines = a.lines || [], size = +s.size || 12, lh = Math.round(size * 1.42);
+    ctx.save(); ctx.font = `${size}px ${FONT}`;
+    const w = Math.max(...lines.map(t => ctx.measureText(t).width)) + 16, h = lines.length * lh + 8;
+    let x = a.x - w / 2; if (a.maxX) x = Math.min(Math.max(4, x), a.maxX - w - 4);
+    let y = a.anchor === 'bottom' ? a.y - h : a.y;
+    if (a.maxY) { if (y < 2) y = a.alt != null ? a.alt : 2; if (y + h > a.maxY - 2) y = a.maxY - h - 2; }
+    ctx.fillStyle = s.bg; rr(ctx, x, y, w, h, 4); ctx.fill();
+    ctx.fillStyle = s.color || '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    lines.forEach((t, i) => ctx.fillText(t, x + w / 2, y + 4 + lh * i + lh / 2));
+    ctx.restore();
+  }
+});
+klinecharts.registerFigure({
+  name: 'ellipse2', checkEventOn: (p, a) => { const dx = (p.x - a.x) / (a.rx || 1), dy = (p.y - a.y) / (a.ry || 1); const d = dx * dx + dy * dy; return a.fill ? d <= 1 : Math.abs(d - 1) < 0.15; },
+  draw: (ctx, a, s) => {
+    ctx.save(); ctx.beginPath(); ctx.ellipse(a.x, a.y, Math.max(1, a.rx), Math.max(1, a.ry), 0, 0, Math.PI * 2);
+    if (s.fill) { ctx.fillStyle = s.fill; ctx.fill(); }
+    if (s.color) { ctx.strokeStyle = s.color; ctx.lineWidth = s.size || 1; ctx.setLineDash(s.dash || []); ctx.stroke(); }
+    ctx.restore();
+  }
+});
+const txtStyle = (o, def = {}) => ({ color: OPT(o, 'textColor', '') || def.color || colOf(o), size: +OPT(o, 'fontSize', def.size || 14), bold: OPT(o, 'bold', false), italic: OPT(o, 'italic', false), bg: def.bg, border: def.border });
+const rtext = (x, y, text, style, align = 'center', baseline = 'bottom', angle = 0) => ({ type: 'rtext', ignoreEvent: true, attrs: { x, y, text, align, baseline, angle }, styles: style });
+const infoBox = (x, y, lines, bg, anchor, bounding, alt) => ({ type: 'infoBox', ignoreEvent: true, attrs: { x, y, lines, anchor, maxX: bounding && bounding.width, maxY: bounding && bounding.height, alt }, styles: { bg, color: '#fff', size: 12 } });
+const lineStyleOf = o => { const st = stOf(o), s = st.line || (st.dashed ? 'dashed' : 'solid'); return s === 'solid' ? { style: 'solid' } : { style: 'dashed', dashedValue: s === 'dotted' ? [2, 3] : [6, 4] }; };
+// 두 점을 지나는 직선을 화면 끝까지 늘린 점
+const extendPt = (a, b, M = 6000) => { const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1; return { x: b.x + dx / len * M, y: b.y + dy / len * M }; };
+// 선 따라 놓는 글자 (트뷰처럼 선 각도대로 기울고, 위/아래·왼쪽/가운데/오른쪽 배치)
+function lineText(o, a, b, defH = 'center', defV = 'top') {
+  const t = OPT(o, 'text', ''); if (!t) return [];
+  if (a.x > b.x) [a, b] = [b, a];
+  const ang = Math.atan2(b.y - a.y, b.x - a.x), H = OPT(o, 'textH', defH), V = OPT(o, 'textV', defV);
+  const p = H === 'left' ? a : H === 'right' ? b : mid(a, b), off = V === 'top' ? -4 : V === 'bottom' ? 4 : 0;
+  return [rtext(p.x - Math.sin(ang) * off, p.y + Math.cos(ang) * off, t, txtStyle(o), H === 'left' ? 'left' : H === 'right' ? 'right' : 'center', V === 'top' ? 'bottom' : V === 'bottom' ? 'top' : 'middle', ang)];
+}
+
 // ═════ 선 ═════
 reg({ // 정보선
   name: 'infoLine', totalStep: 3,
@@ -355,6 +415,515 @@ reg({
   }]
 });
 
+
+// ════════════ 트뷰식 도구 (위 기본 정의를 덮어씀) ════════════
+// ── 선: 추세선 · 레이 · 확장선 · 정보선 · 추세 각도 · 화살표 선 ──
+const TREND_DEF = {
+  segment: {}, rayLine: { extR: true }, straightLine: { extL: true, extR: true },
+  infoLine: { stats: true }, trendAngle: { stats: true, sPrice: false, sBars: false, sAngle: true, arc: true }, arrowLine: { endR: 'arrow' }
+};
+const TREND_COMMON = { extL: false, extR: false, middle: false, priceLabels: false, stats: false, sPrice: true, sBars: true, sAngle: true, statsPos: 'right', endL: 'normal', endR: 'normal', arc: false };
+function trendFigs(name) {
+  return ({ coordinates: c, overlay: o, chart, xAxis, bounding }) => {
+    if (c.length < 2) return [];
+    const D = { ...TREND_COMMON, ...TREND_DEF[name] }, g = k => OPT(o, k, D[k]);
+    const col = colOf(o), size = +(stOf(o).size || 1), a = c[0], b = c[1], figs = [];
+    const A = g('extL') ? extendPt(b, a) : a, B = g('extR') ? extendPt(a, b) : b;
+    figs.push(ln(A, B));
+    if (g('endL') === 'arrow' && !g('extL')) figs.push(arrowHead(b, a, col, 7 + 2 * size));
+    if (g('endR') === 'arrow' && !g('extR')) figs.push(arrowHead(a, b, col, 7 + 2 * size));
+    if (g('middle')) figs.push({ type: 'circle', ignoreEvent: true, attrs: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, r: 3.5 }, styles: { style: 'fill', color: col } });
+    const [p0, p1] = o.points, pp = precisionOf(chart);
+    if (g('priceLabels')) {
+      figs.push(lbl(a.x, a.y + (a.y <= b.y ? -8 : 8), fmtP(chart, p0.value), col, a.y <= b.y ? 'bottom' : 'top'));
+      figs.push(lbl(b.x, b.y + (b.y < a.y ? -8 : 8), fmtP(chart, p1.value), col, b.y < a.y ? 'bottom' : 'top'));
+    }
+    const angDeg = Math.atan2(-(b.y - a.y), b.x - a.x) * 180 / Math.PI;
+    if (g('arc')) {
+      const r = 40, dir = b.x >= a.x ? 1 : -1, ang = angDeg * Math.PI / 180;
+      figs.push(dash(a, { x: a.x + dir * (r + 30), y: a.y }),
+        { type: 'arc', ignoreEvent: true, attrs: { x: a.x, y: a.y, r, startAngle: Math.min(0, -ang), endAngle: Math.max(0, -ang) }, styles: { color: col, size: 1, style: 'solid' } });
+    }
+    if (g('stats')) {
+      const lines = [];
+      if (g('sPrice')) lines.push(`${sgn(p1.value - p0.value, pp)} (${sgn(pct(p0.value, p1.value))}%)`);
+      if (g('sBars')) lines.push(`${barsBetween(xAxis, a, b)}봉, ${span((p1.timestamp || 0) - (p0.timestamp || 0))}`);
+      if (g('sAngle')) lines.push(`${angDeg.toFixed(2)}°`);
+      if (lines.length) {
+        const pos = g('statsPos'), at = pos === 'left' ? (a.x <= b.x ? a : b) : pos === 'center' ? mid(a, b) : (a.x <= b.x ? b : a);
+        const below = at.y >= Math.min(a.y, b.y) + Math.abs(b.y - a.y) / 2;
+        const gap = 10 + (g('priceLabels') ? 24 : 0);
+        figs.push(infoBox(at.x, at.y + (below ? gap : -gap), lines, hexA(col, 0.9), below ? 'top' : 'bottom', bounding));
+      }
+    }
+    figs.push(...lineText(o, a, b));
+    return figs;
+  };
+}
+Object.keys(TREND_DEF).forEach(n => reg({ name: n, totalStep: 3, createPointFigures: trendFigs(n) }));
+
+// ── 수평선 · 수평 레이 · 수직선 · 크로스 라인 (가격/시간 표시, 글자) ──
+const axisTag = (y, text, col) => [{ type: 'rect', ignoreEvent: true, attrs: { x: 0, y: y - 9, width: 200, height: 18 }, styles: { style: 'fill', color: col } },
+  { type: 'text', ignoreEvent: true, attrs: { x: 4, y, text, align: 'left', baseline: 'middle' }, styles: { color: '#fff', size: 11, backgroundColor: 'transparent', borderSize: 0, paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }];
+function hLineFigs(ray) {
+  return ({ coordinates: c, overlay: o, bounding }) => {
+    if (!c.length) return [];
+    const y = c[0].y, x0 = ray ? c[0].x : 0, W = bounding.width, figs = [ln({ x: x0, y }, { x: W, y })];
+    const t = OPT(o, 'text', '');
+    if (t) {
+      const H = OPT(o, 'textH', ray ? 'left' : 'right'), V = OPT(o, 'textV', 'top');
+      const x = H === 'left' ? x0 + 6 : H === 'center' ? (x0 + W) / 2 : W - 6;
+      figs.push(rtext(x, y + (V === 'top' ? -4 : V === 'bottom' ? 4 : 0), t, txtStyle(o), H === 'left' ? 'left' : H === 'center' ? 'center' : 'right', V === 'top' ? 'bottom' : V === 'bottom' ? 'top' : 'middle'));
+    }
+    return figs;
+  };
+}
+const hLineAxis = ({ coordinates: c, overlay: o, chart }) => !c.length || !OPT(o, 'showPrice', true) ? [] : axisTag(c[0].y, fmtP(chart, o.points[0].value), colOf(o));
+reg({ name: 'horizontalStraightLine', totalStep: 2, needDefaultYAxisFigure: false, needDefaultXAxisFigure: false, createPointFigures: hLineFigs(false), createYAxisFigures: hLineAxis });
+reg({ name: 'horizontalRayLine', totalStep: 2, needDefaultYAxisFigure: false, needDefaultXAxisFigure: false, createPointFigures: hLineFigs(true), createYAxisFigures: hLineAxis });
+reg({
+  name: 'verticalStraightLine', totalStep: 2, needDefaultYAxisFigure: false,
+  createPointFigures: ({ coordinates: c, overlay: o, bounding }) => {
+    if (!c.length) return [];
+    const x = c[0].x, figs = [ln({ x, y: 0 }, { x, y: bounding.height })], t = OPT(o, 'text', '');
+    if (t) { const V = OPT(o, 'textV', 'top'); figs.push(rtext(x - 4, V === 'top' ? 8 : V === 'middle' ? bounding.height / 2 : bounding.height - 8, t, txtStyle(o), V === 'top' ? 'right' : V === 'middle' ? 'center' : 'left', 'bottom', -Math.PI / 2)); }
+    return figs;
+  }
+});
+reg({
+  name: 'crossLine', totalStep: 2,
+  createPointFigures: ({ coordinates: c, overlay: o, bounding }) => {
+    if (!c.length) return [];
+    const figs = [ln({ x: 0, y: c[0].y }, { x: bounding.width, y: c[0].y }), ln({ x: c[0].x, y: 0 }, { x: c[0].x, y: bounding.height })];
+    const t = OPT(o, 'text', ''); if (t) figs.push(rtext(c[0].x + 6, c[0].y - 4, t, txtStyle(o), 'left', 'bottom'));
+    return figs;
+  }
+});
+
+
+// ── 채널 ──
+const bgOf = (o, def = 0.15) => OPT(o, 'bg', true) ? hexA(OPT(o, 'bgColor', '') || colOf(o), stOf(o).fill != null ? stOf(o).fill : def) : null;
+const polyFill = (pts, color) => ({ type: 'polygon', attrs: { coordinates: pts }, styles: { style: 'fill', color } });
+const midStyle = o => ({ color: OPT(o, 'midColor', '') || colOf(o), size: 1, style: 'dashed', dashedValue: [6, 4] });
+// 두 평행선(a0-a1, b0-b1)을 옵션대로 좌우 연장 + 배경 + 가운데 선
+function channelFigs(o, a0, a1, b0, b1, defMid = true) {
+  const eL = OPT(o, 'extL', false), eR = OPT(o, 'extR', false), figs = [];
+  const L = (p, q) => [eL ? extendPt(q, p) : p, eR ? extendPt(p, q) : q];
+  const [A0, A1] = L(a0, a1), [B0, B1] = L(b0, b1), bg = bgOf(o, 0.1);
+  if (bg) figs.push(polyFill([A0, A1, B1, B0], bg));
+  figs.push(ln(A0, A1), ln(B0, B1));
+  if (OPT(o, 'middle', defMid)) { const [M0, M1] = L(mid(a0, b0), mid(a1, b1)); figs.push(ln(M0, M1, midStyle(o))); }
+  figs.push(...lineText(o, a0, a1));
+  return figs;
+}
+reg({
+  name: 'parallelChannel', totalStep: 4,
+  createPointFigures: ({ coordinates: c, overlay: o }) => {
+    if (c.length < 2) return [];
+    if (c.length < 3) return [ln(c[0], c[1])];
+    const slope = (c[1].y - c[0].y) / ((c[1].x - c[0].x) || 1e-9), dy = c[2].y - (c[0].y + slope * (c[2].x - c[0].x));
+    return channelFigs(o, c[0], c[1], { x: c[0].x, y: c[0].y + dy }, { x: c[1].x, y: c[1].y + dy });
+  },
+  performEventMoveForDrawing: () => {}
+});
+reg({
+  name: 'flatTopBottom', totalStep: 4,
+  createPointFigures: ({ coordinates: c, overlay: o }) => {
+    if (c.length < 2) return [];
+    if (c.length < 3) return [ln(c[0], c[1])];
+    return channelFigs(o, c[0], c[1], { x: c[0].x, y: c[2].y }, { x: c[1].x, y: c[2].y }, false);
+  }
+});
+reg({
+  name: 'disjointChannel', totalStep: 4,
+  createPointFigures: ({ coordinates: c, overlay: o }) => {
+    if (c.length < 2) return [];
+    if (c.length < 3) return [ln(c[0], c[1])];
+    return channelFigs(o, c[0], c[1], { x: c[0].x, y: c[2].y }, { x: c[1].x, y: c[2].y - (c[1].y - c[0].y) }, false);
+  }
+});
+reg({ // 회귀 추세: 선형회귀 ± 표준편차 (위/아래 편차, 연장, 피어슨 R)
+  name: 'regressionTrend', totalStep: 3,
+  createPointFigures: ({ coordinates: c, overlay: o, chart, xAxis, yAxis }) => {
+    if (c.length < 2 || !xAxis || !yAxis) return [];
+    const list = chart.getDataList();
+    const a0 = Math.round(xAxis.convertFromPixel(c[0].x)), a1 = Math.round(xAxis.convertFromPixel(c[1].x));
+    let i0 = Math.max(0, Math.min(a0, a1)), i1 = Math.min(list.length - 1, Math.max(a0, a1));
+    if (i1 - i0 < 2) return [dash(c[0], c[1], colOf(o))];
+    let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
+    for (let i = i0; i <= i1; i++) { const y = list[i].close; n++; sx += i; sy += y; sxx += i * i; sxy += i * y; syy += y * y; }
+    const b = (n * sxy - sx * sy) / ((n * sxx - sx * sx) || 1e-9), a = (sy - b * sx) / n;
+    let ss = 0; for (let i = i0; i <= i1; i++) { const r = list[i].close - (a + b * i); ss += r * r; }
+    const sd = Math.sqrt(ss / n), up = +OPT(o, 'devUp', 2), dn = +OPT(o, 'devDn', 2);
+    const R = (n * sxy - sx * sy) / Math.sqrt(((n * sxx - sx * sx) * (n * syy - sy * sy)) || 1e-9);
+    const iEnd = OPT(o, 'extR', false) ? i1 + Math.max(50, Math.round((i1 - i0))) : i1;
+    const P = (i, off) => ({ x: xAxis.convertToPixel(i), y: yAxis.convertToPixel(a + b * i + off) });
+    const u0 = P(i0, up * sd), u1 = P(iEnd, up * sd), d0 = P(i0, -dn * sd), d1 = P(iEnd, -dn * sd), m0 = P(i0, 0), m1 = P(iEnd, 0);
+    const figs = [], bg = bgOf(o, 0.08), col = colOf(o);
+    if (bg) figs.push(polyFill([u0, u1, m1, m0], bg), polyFill([m0, m1, d1, d0], hexA('#F23645', stOf(o).fill != null ? stOf(o).fill : 0.08)));
+    if (OPT(o, 'useUp', true)) figs.push(ln(u0, u1));
+    if (OPT(o, 'useDn', true)) figs.push(ln(d0, d1));
+    figs.push(ln(m0, m1, { color: col, size: 1, style: 'dashed', dashedValue: [6, 4] }));
+    if (OPT(o, 'showR', true)) figs.push(lbl(d0.x, d0.y + 6, `R ${R.toFixed(3)}`, hexA(col, 0.85), 'top', 'left'));
+    return figs;
+  }
+});
+
+// ── 도형: 사각형 · 원 · 타원 · 삼각형 ──
+function shapeText(o, x0, y0, x1, y1) {
+  const t = OPT(o, 'text', ''); if (!t) return [];
+  const H = OPT(o, 'textH', 'center'), V = OPT(o, 'textV', 'middle');
+  const x = H === 'left' ? Math.min(x0, x1) + 6 : H === 'right' ? Math.max(x0, x1) - 6 : (x0 + x1) / 2;
+  const y = V === 'top' ? Math.min(y0, y1) + 4 : V === 'bottom' ? Math.max(y0, y1) - 4 : (y0 + y1) / 2;
+  return [rtext(x, y, t, txtStyle(o), H, V === 'top' ? 'top' : V === 'bottom' ? 'bottom' : 'middle')];
+}
+reg({
+  name: 'rectBox', totalStep: 3,
+  createPointFigures: ({ coordinates: c, overlay: o, bounding }) => {
+    if (c.length < 2) return [];
+    let x0 = Math.min(c[0].x, c[1].x), x1 = Math.max(c[0].x, c[1].x);
+    const y0 = Math.min(c[0].y, c[1].y), y1 = Math.max(c[0].y, c[1].y);
+    if (OPT(o, 'extL', false)) x0 = 0; if (OPT(o, 'extR', false)) x1 = bounding.width;
+    const pts = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], bg = bgOf(o);
+    const figs = [];
+    if (bg) figs.push(polyFill(pts, bg));
+    figs.push({ type: 'polygon', attrs: { coordinates: pts }, styles: { style: 'stroke', borderColor: colOf(o), borderSize: +(stOf(o).size || 1), ...(lineStyleOf(o).style === 'dashed' ? { borderStyle: 'dashed', borderDashedValue: lineStyleOf(o).dashedValue } : {}) } });
+    if (OPT(o, 'middle', false)) figs.push(ln({ x: x0, y: (y0 + y1) / 2 }, { x: x1, y: (y0 + y1) / 2 }, midStyle(o)));
+    figs.push(...shapeText(o, x0, y0, x1, y1));
+    return figs;
+  }
+});
+const ellFig = (o, x, y, rx, ry) => ({ type: 'ellipse2', attrs: { x, y, rx, ry, fill: !!bgOf(o) }, styles: { color: colOf(o), size: +(stOf(o).size || 1), fill: bgOf(o), dash: lineStyleOf(o).dashedValue } });
+reg({
+  name: 'circleShape', totalStep: 3,
+  createPointFigures: ({ coordinates: c, overlay: o }) => {
+    if (c.length < 2) return [];
+    const r = Math.hypot(c[1].x - c[0].x, c[1].y - c[0].y);
+    return [ellFig(o, c[0].x, c[0].y, r, r), ...shapeText(o, c[0].x - r, c[0].y - r, c[0].x + r, c[0].y + r)];
+  }
+});
+reg({
+  name: 'ellipseShape', totalStep: 3,
+  createPointFigures: ({ coordinates: c, overlay: o }) => {
+    if (c.length < 2) return [];
+    const x = (c[0].x + c[1].x) / 2, y = (c[0].y + c[1].y) / 2;
+    return [ellFig(o, x, y, Math.abs(c[1].x - c[0].x) / 2, Math.abs(c[1].y - c[0].y) / 2), ...shapeText(o, c[0].x, c[0].y, c[1].x, c[1].y)];
+  }
+});
+reg({
+  name: 'triangleShape', totalStep: 4,
+  createPointFigures: ({ coordinates: c, overlay: o }) => {
+    if (c.length < 2) return [];
+    if (c.length < 3) return [ln(c[0], c[1])];
+    const bg = bgOf(o), figs = [];
+    if (bg) figs.push(polyFill(c, bg));
+    figs.push(ln(c[0], c[1]), ln(c[1], c[2]), ln(c[2], c[0]));
+    const xs = c.map(p => p.x), ys = c.map(p => p.y);
+    figs.push(...shapeText(o, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)));
+    return figs;
+  }
+});
+
+
+// ── 피보나치 계열 (레벨 표·배경·라벨 설정 공유) ──
+const fmtPx = (chart, v) => Number(v).toLocaleString('en-US', { minimumFractionDigits: precisionOf(chart), maximumFractionDigits: precisionOf(chart) });
+// 수평 레벨 (되돌림·확장): a = 레벨 0 가격, b = 레벨 1 가격
+function fibHLevels(o, F, a, b, x0, x1, chart, yAxis, bounding) {
+  if (F.extL) x0 = 0; if (F.extR) x1 = bounding.width;
+  const lv = F.levels.filter(l => l.on && l.v !== '' && !isNaN(+l.v)).map(l => ({ v: +l.v, col: F.oneColor || l.c, price: a + (b - a) * +l.v }))
+    .map(l => ({ ...l, y: yAxis.convertToPixel(l.price) })).sort((m, n) => m.v - n.v);
+  const figs = [], ds = F.lineStyle === 'solid' ? {} : { style: 'dashed', dashedValue: F.lineStyle === 'dotted' ? [2, 3] : [6, 4] };
+  if (F.bg) for (let i = 0; i + 1 < lv.length; i++) figs.push(polyFill([{ x: x0, y: lv[i].y }, { x: x1, y: lv[i].y }, { x: x1, y: lv[i + 1].y }, { x: x0, y: lv[i + 1].y }], hexA(lv[i + 1].col, F.bgA)));
+  for (const l of lv) {
+    figs.push(ln({ x: x0, y: l.y }, { x: x1, y: l.y }, { color: l.col, size: +F.lineSize || 1, ...ds }));
+    const t = fibLabel(F, l.v, fmtPx(chart, l.price)); if (!t) continue;
+    const H = F.labelH, outside = H === 'left' ? !F.extL : H === 'right' ? !F.extR : false;
+    const tx = H === 'right' ? x1 + (outside ? 4 : -4) : H === 'center' ? (x0 + x1) / 2 : x0 + (outside ? -4 : 4);
+    const align = H === 'center' ? 'center' : (H === 'right') === outside ? 'left' : 'right';
+    figs.push(rtext(tx, l.y + (F.labelV === 'top' ? -2 : F.labelV === 'bottom' ? 2 : 0), t, { color: l.col, size: +F.font || 12 }, align, F.labelV === 'top' ? 'bottom' : F.labelV === 'bottom' ? 'top' : 'middle'));
+  }
+  return figs;
+}
+function fibLabel(F, v, priceText) {
+  const parts = [];
+  if (F.showLevels) parts.push(F.pct ? trimL(v * 100) + '%' : trimL(v));
+  if (F.prices && priceText != null) parts.push(`(${priceText})`);
+  return parts.join('');
+}
+const trendDash = (F, pts) => F.trend ? pts.slice(1).map((p, i) => ln(pts[i], p, { color: F.trendColor, size: 1, style: 'dashed', dashedValue: [4, 4] })) : [];
+reg({ // 피보나치 되돌림: 첫 점 = 1, 둘째 점 = 0
+  name: 'fibonacciLine', totalStep: 3,
+  createPointFigures: ({ coordinates: c, overlay: o, chart, yAxis, bounding }) => {
+    if (c.length < 2 || !yAxis) return [];
+    const F = fibOf(o), [p0, p1] = o.points, a = F.reverse ? p0.value : p1.value, b = F.reverse ? p1.value : p0.value;
+    return [...fibHLevels(o, F, a, b, Math.min(c[0].x, c[1].x), Math.max(c[0].x, c[1].x), chart, yAxis, bounding), ...trendDash(F, [c[0], c[1]])];
+  }
+});
+reg({ // 추세 기반 피보나치 확장: 1→2 움직임을 3번 점에서부터 투영
+  name: 'fibTrendExt', totalStep: 4,
+  createPointFigures: ({ coordinates: c, overlay: o, chart, yAxis, bounding }) => {
+    if (c.length < 2 || !yAxis) return [];
+    const F = fibOf(o), figs = trendDash({ ...F, trend: true }, c);
+    if (c.length < 3) return figs;
+    const [p0, p1, p2] = o.points, mv = p1.value - p0.value;
+    const a = p2.value, b = F.reverse ? p2.value - mv : p2.value + mv;
+    const x0 = Math.min(c[1].x, c[2].x), x1 = Math.max(c[2].x, c[2].x + Math.abs(c[1].x - c[0].x));
+    return [...fibHLevels(o, F, a, b, x0, x1, chart, yAxis, bounding), ...trendDash(F, c)];
+  }
+});
+reg({ // 피보나치 채널: 1-2 기준선에 3번 점까지의 폭을 레벨별로 평행 복사
+  name: 'fibChannel', totalStep: 4,
+  createPointFigures: ({ coordinates: c, overlay: o, chart, yAxis, bounding }) => {
+    if (c.length < 2) return [];
+    if (c.length < 3) return [ln(c[0], c[1])];
+    const F = fibOf(o), slope = (c[1].y - c[0].y) / ((c[1].x - c[0].x) || 1e-9), dy = c[2].y - (c[0].y + slope * (c[2].x - c[0].x));
+    const eL = F.extL, eR = F.extR, figs = [];
+    const lv = F.levels.filter(l => l.on && !isNaN(+l.v) && l.v !== '').map(l => ({ v: +l.v, col: F.oneColor || l.c })).sort((m, n) => m.v - n.v);
+    const seg = v => { const p = { x: c[0].x, y: c[0].y + dy * v }, q = { x: c[1].x, y: c[1].y + dy * v }; return [eL ? extendPt(q, p) : p, eR ? extendPt(p, q) : q]; };
+    if (F.bg) for (let i = 0; i + 1 < lv.length; i++) { const [a0, a1] = seg(lv[i].v), [b0, b1] = seg(lv[i + 1].v); figs.push(polyFill([a0, a1, b1, b0], hexA(lv[i + 1].col, F.bgA))); }
+    for (const l of lv) {
+      const [p, q] = seg(l.v); figs.push(ln(p, q, { color: l.col, size: +F.lineSize || 1 }));
+      const t = fibLabel(F, l.v, yAxis ? fmtPx(chart, yAxis.convertFromPixel(c[0].y + dy * l.v)) : null);
+      if (t) figs.push(rtext(c[0].x - 4, c[0].y + dy * l.v, t, { color: l.col, size: +F.font || 12 }, 'right', 'middle'));
+    }
+    return figs;
+  }
+});
+const FIB_PAL = ['#787B86', '#F23645', '#FF9800', '#4CAF50', '#089981', '#00BCD4', '#2962FF', '#9C27B0', '#E91E63'];
+reg({ // 피보나치 시간대: 0,1,2,3,5,8,13… 간격 세로선
+  name: 'fibTimeZone', totalStep: 3,
+  createPointFigures: ({ coordinates: c, overlay: o, bounding }) => {
+    if (c.length < 2) return [];
+    const u = c[1].x - c[0].x, figs = [], one = OPT(o, 'oneColor', false);
+    [0, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377].forEach((n, i) => {
+      const x = c[0].x + u * n; if ((u > 0 && x > bounding.width + 1) || (u < 0 && x < -1)) return;
+      const col = one ? colOf(o) : FIB_PAL[i % FIB_PAL.length];
+      figs.push(ln({ x, y: 0 }, { x, y: bounding.height }, { color: col, size: +(stOf(o).size || 1) }));
+      figs.push(rtext(x + 3, bounding.height - 6, String(n), { color: col, size: 11 }, 'left', 'bottom'));
+    });
+    return figs;
+  }
+});
+const FAN_LV = [0, 0.25, 0.382, 0.5, 0.618, 0.75, 1];
+reg({ // 피보나치 속도 저항 팬
+  name: 'fibSpeedFan', totalStep: 3,
+  createPointFigures: ({ coordinates: c, overlay: o }) => {
+    if (c.length < 2) return [];
+    const [a, b] = c, figs = [], bg = OPT(o, 'bg', true);
+    const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+    figs.push({ type: 'polygon', attrs: { coordinates: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] }, styles: { style: 'stroke', borderColor: hexA(colOf(o), 0.4), borderSize: 1 } });
+    FAN_LV.forEach((r, i) => {
+      const col = FIB_PAL[i % FIB_PAL.length], pP = { x: b.x, y: a.y + (b.y - a.y) * r }, pT = { x: a.x + (b.x - a.x) * r, y: b.y };
+      figs.push(ln({ x: x0, y: pP.y }, { x: x1, y: pP.y }, { color: hexA(col, 0.5), size: 1 }), ln({ x: pT.x, y: y0 }, { x: pT.x, y: y1 }, { color: hexA(col, 0.5), size: 1 }));
+      if (r > 0) { figs.push(ln(a, extendPt(a, pP), { color: col, size: 1 })); figs.push(ln(a, extendPt(a, pT), { color: col, size: 1, style: 'dashed', dashedValue: [4, 3] })); }
+      figs.push(rtext(x1 + 4, pP.y, trimL(r), { color: col, size: 11 }, 'left', 'middle'));
+      if (bg && i > 0) { const prev = { x: b.x, y: a.y + (b.y - a.y) * FAN_LV[i - 1] }; figs.push(polyFill([a, extendPt(a, prev, 3000), extendPt(a, pP, 3000)], hexA(col, 0.06))); }
+    });
+    return figs;
+  }
+});
+reg({ // 피보나치 원
+  name: 'fibCircles', totalStep: 3,
+  createPointFigures: ({ coordinates: c, overlay: o }) => {
+    if (c.length < 2) return [];
+    const r0 = Math.hypot(c[1].x - c[0].x, c[1].y - c[0].y), figs = [dash(c[0], c[1], colOf(o))];
+    [0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618, 3.618, 4.236].forEach((v, i) => {
+      const col = FIB_PAL[(i + 1) % FIB_PAL.length];
+      figs.push({ type: 'ellipse2', attrs: { x: c[0].x, y: c[0].y, rx: r0 * v, ry: r0 * v }, styles: { color: col, size: 1 } });
+      figs.push(rtext(c[0].x + r0 * v + 3, c[0].y, trimL(v), { color: col, size: 11 }, 'left', 'middle'));
+    });
+    return figs;
+  }
+});
+// ── 갠 ──
+const GANN_LV = [0, 0.25, 0.382, 0.5, 0.618, 0.75, 1];
+reg({
+  name: 'gannBox', totalStep: 3,
+  createPointFigures: ({ coordinates: c, overlay: o }) => {
+    if (c.length < 2) return [];
+    const [a, b] = c, figs = [], bg = OPT(o, 'bg', true);
+    GANN_LV.forEach((r, i) => {
+      const col = FIB_PAL[i % FIB_PAL.length], y = a.y + (b.y - a.y) * r, x = a.x + (b.x - a.x) * r;
+      if (bg && i > 0) { const py = a.y + (b.y - a.y) * GANN_LV[i - 1]; figs.push(polyFill([{ x: a.x, y: py }, { x: b.x, y: py }, { x: b.x, y }, { x: a.x, y }], hexA(col, 0.07))); }
+      figs.push(ln({ x: a.x, y }, { x: b.x, y }, { color: col, size: 1 }), ln({ x, y: a.y }, { x, y: b.y }, { color: col, size: 1 }));
+      figs.push(rtext(Math.min(a.x, b.x) - 4, y, trimL(r), { color: col, size: 11 }, 'right', 'middle'), rtext(x, Math.max(a.y, b.y) + 4, trimL(r), { color: col, size: 11 }, 'center', 'top'));
+    });
+    figs.push(ln(a, b, { color: colOf(o), size: 1 }), ln({ x: a.x, y: b.y }, { x: b.x, y: a.y }, { color: colOf(o), size: 1 }));
+    return figs;
+  }
+});
+const GANN_FAN = [[1, 8], [1, 4], [1, 3], [1, 2], [1, 1], [2, 1], [3, 1], [4, 1], [8, 1]];
+reg({
+  name: 'gannFan', totalStep: 3,
+  createPointFigures: ({ coordinates: c, overlay: o }) => {
+    if (c.length < 2) return [];
+    const [a, b] = c, dx = b.x - a.x, dy = b.y - a.y, figs = [], bg = OPT(o, 'bg', true);
+    let prev = null;
+    GANN_FAN.forEach(([p, t], i) => {
+      const col = FIB_PAL[i % FIB_PAL.length], q = { x: a.x + dx * (p >= t ? 1 : p / t), y: a.y + dy * (t >= p ? 1 : t / p) };
+      const far = extendPt(a, q, 4000);
+      if (bg && prev) figs.push(polyFill([a, prev, far], hexA(col, 0.06)));
+      figs.push(ln(a, far, { color: col, size: 1 }), rtext(q.x + 4, q.y, `${t}/${p}`, { color: col, size: 11 }, 'left', 'middle'));
+      prev = far;
+    });
+    return figs;
+  }
+});
+// ── 피치포크 (앤드류스) ──
+reg({
+  name: 'pitchfork', totalStep: 4,
+  createPointFigures: ({ coordinates: c, overlay: o }) => {
+    if (c.length < 2) return [];
+    if (c.length < 3) return [ln(c[0], c[1])];
+    const m = mid(c[1], c[2]), dx = m.x - c[0].x, dy = m.y - c[0].y;
+    const t1 = { x: c[1].x + dx, y: c[1].y + dy }, t2 = { x: c[2].x + dx, y: c[2].y + dy };
+    const E = (p, q) => extendPt(p, q, 4000), figs = [], bg = bgOf(o, 0.1);
+    if (bg) figs.push(polyFill([c[1], E(c[1], t1), E(c[2], t2), c[2]], bg));
+    figs.push(ln(c[0], E(c[0], m)), ln(c[1], E(c[1], t1)), ln(c[2], E(c[2], t2)), ln(c[1], c[2]));
+    if (OPT(o, 'inner', true)) {
+      const i1 = mid(c[1], m), i2 = mid(c[2], m);
+      figs.push(ln(i1, E(i1, { x: i1.x + dx, y: i1.y + dy }), midStyle(o)), ln(i2, E(i2, { x: i2.x + dx, y: i2.y + dy }), midStyle(o)));
+    }
+    return figs;
+  }
+});
+
+
+// ── 텍스트 · 메모 · 마커 ──
+// 글자 그림은 클릭이 안 잡혀서, 같은 자리에 투명 상자를 깔아 선택되게 함
+const hitBox = (x, y, w, h) => ({ type: 'rect', attrs: { x, y, width: Math.max(8, w), height: Math.max(8, h) }, styles: { style: 'fill', color: 'rgba(0,0,0,0)' } });
+const estW = (t, size) => Math.max(...String(t).split('\n').map(l => textW(l))) * size / 12;
+const estH = (t, size) => String(t).split('\n').length * size * 1.3;
+reg({
+  name: 'textTool', totalStep: 2, needDefaultXAxisFigure: false, needDefaultYAxisFigure: false,
+  createPointFigures: ({ coordinates: c, overlay: o }) => {
+    if (!c.length) return [];
+    const t = OPT(o, 'text', '텍스트'), st = txtStyle(o, { color: colOf(o) });
+    if (OPT(o, 'bgOn', false)) { st.bg = hexA(OPT(o, 'bgColor', '#2962ff'), 0.85); st.border = OPT(o, 'borderOn', false) ? colOf(o) : null; }
+    return [hitBox(c[0].x - 2, c[0].y - estH(t, st.size) - 2, estW(t, st.size) + 4, estH(t, st.size) + 4), rtext(c[0].x, c[0].y, t, st, 'left', 'bottom')];
+  }
+});
+reg({
+  name: 'callout', totalStep: 3, needDefaultXAxisFigure: false, needDefaultYAxisFigure: false,
+  createPointFigures: ({ coordinates: c, overlay: o }) => {
+    if (c.length < 2) return [];
+    const t = OPT(o, 'text', '메모'), st = txtStyle(o, { color: '#ffffff', bg: colOf(o) });
+    const w = estW(t, st.size), h = estH(t, st.size);
+    return [ln(c[0], c[1], { color: colOf(o), size: 1 }), { type: 'circle', ignoreEvent: true, attrs: { x: c[0].x, y: c[0].y, r: 3 }, styles: { style: 'fill', color: colOf(o) } },
+      hitBox(c[1].x - w / 2 - 6, c[1].y - h / 2 - 6, w + 12, h + 12), rtext(c[1].x, c[1].y, t, st, 'center', 'middle')];
+  }
+});
+reg({
+  name: 'priceLabel', totalStep: 2, needDefaultXAxisFigure: false,
+  createPointFigures: ({ coordinates: c, overlay: o, chart }) => {
+    if (!c.length) return [];
+    const t = fmtP(chart, o.points[0].value) + (OPT(o, 'text', '') ? '  ' + OPT(o, 'text', '') : ''), col = colOf(o);
+    const st = { color: '#fff', size: +OPT(o, 'fontSize', 12), bold: OPT(o, 'bold', false), bg: col };
+    return [ln(c[0], { x: c[0].x, y: c[0].y - 12 }, { color: col, size: 1 }), hitBox(c[0].x - estW(t, st.size) / 2 - 6, c[0].y - 34, estW(t, st.size) + 12, 24),
+      rtext(c[0].x, c[0].y - 16, t, st, 'center', 'bottom')];
+  }
+});
+reg({
+  name: 'priceNote', totalStep: 3,
+  createPointFigures: ({ coordinates: c, overlay: o, chart }) => {
+    if (c.length < 2) return [];
+    const col = colOf(o), t = fmtP(chart, o.points[0].value) + (OPT(o, 'text', '') ? '  ' + OPT(o, 'text', '') : '');
+    return [ln(c[0], c[1]), { type: 'circle', ignoreEvent: true, attrs: { x: c[0].x, y: c[0].y, r: 3 }, styles: { style: 'fill', color: col } },
+      rtext(c[1].x + (c[1].x >= c[0].x ? 4 : -4), c[1].y, t, { color: '#fff', size: +OPT(o, 'fontSize', 12), bg: col }, c[1].x >= c[0].x ? 'left' : 'right', 'middle')];
+  }
+});
+function markArrow(up) {
+  return ({ coordinates: c, overlay: o }) => {
+    if (!c.length) return [];
+    const { x, y } = c[0], s = 1 + (+OPT(o, 'markSize', 1) - 1) * 0.5, col = colOf(o), d = up ? 1 : -1;
+    const pts = [[0, 0], [9, 10], [4, 10], [4, 22], [-4, 22], [-4, 10], [-9, 10]].map(([px, py]) => ({ x: x + px * s, y: y + d * py * s }));
+    const figs = [{ type: 'polygon', attrs: { coordinates: pts }, styles: { style: 'fill', color: col } }];
+    const t = OPT(o, 'text', ''); if (t) figs.push(rtext(x, y + d * (24 * s + 4), t, txtStyle(o), 'center', up ? 'top' : 'bottom'));
+    return figs;
+  };
+}
+reg({ name: 'arrowMarkUp', totalStep: 2, needDefaultXAxisFigure: false, needDefaultYAxisFigure: false, createPointFigures: markArrow(true) });
+reg({ name: 'arrowMarkDown', totalStep: 2, needDefaultXAxisFigure: false, needDefaultYAxisFigure: false, createPointFigures: markArrow(false) });
+reg({
+  name: 'flagMark', totalStep: 2, needDefaultXAxisFigure: false, needDefaultYAxisFigure: false,
+  createPointFigures: ({ coordinates: c, overlay: o }) => {
+    if (!c.length) return [];
+    const { x, y } = c[0], col = colOf(o);
+    const figs = [ln({ x, y }, { x, y: y - 26 }, { color: col, size: 2 }), { type: 'polygon', attrs: { coordinates: [{ x, y: y - 26 }, { x: x + 16, y: y - 21 }, { x, y: y - 15 }] }, styles: { style: 'fill', color: col } }];
+    const t = OPT(o, 'text', ''); if (t) figs.push(rtext(x + 4, y - 28, t, txtStyle(o), 'left', 'bottom'));
+    return figs;
+  }
+});
+
+// ── 가격 범위 · 날짜 범위 (트뷰 모양) ──
+function rangeFigs(kind) {
+  return args => {
+    const { coordinates: c, overlay: o, chart, xAxis, bounding } = args;
+    if (c.length < 2) return [];
+    const [p0, p1] = o.points, up = p1.value >= p0.value, col = kind === 'date' ? (c[1].x >= c[0].x ? '#2962FF' : '#F23645') : up ? '#2962FF' : '#F23645';
+    const x0 = Math.min(c[0].x, c[1].x), x1 = Math.max(c[0].x, c[1].x), y0 = Math.min(c[0].y, c[1].y), y1 = Math.max(c[0].y, c[1].y), mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    const figs = [polyFill([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], hexA(col, 0.2))];
+    const lines = [];
+    if (kind === 'price') {
+      figs.push(ln({ x: x0, y: c[0].y }, { x: x1, y: c[0].y }, { color: col, size: 1 }), ln({ x: x0, y: c[1].y }, { x: x1, y: c[1].y }, { color: col, size: 1 }),
+        ln({ x: mx, y: c[0].y }, { x: mx, y: c[1].y }, { color: col, size: 1 }), arrowHead({ x: mx, y: c[0].y }, { x: mx, y: c[1].y }, col, 7));
+      const pp = precisionOf(chart), d = p1.value - p0.value, ticks = Math.round(d * Math.pow(10, pp));
+      lines.push(`${sgn(d, pp)} (${sgn(pct(p0.value, p1.value))}%) ${ticks > 0 ? '+' : ''}${ticks.toLocaleString('en-US')}`);
+      figs.push(infoBox(mx, up ? y0 - 8 : y1 + 8, lines, col, up ? 'bottom' : 'top', bounding));
+    } else {
+      figs.push(ln({ x: c[0].x, y: y0 }, { x: c[0].x, y: y1 }, { color: col, size: 1 }), ln({ x: c[1].x, y: y0 }, { x: c[1].x, y: y1 }, { color: col, size: 1 }),
+        ln({ x: c[0].x, y: my }, { x: c[1].x, y: my }, { color: col, size: 1 }), arrowHead({ x: c[0].x, y: my }, { x: c[1].x, y: my }, col, 7));
+      const i0 = Math.round(idxAt(xAxis, c[0])), i1 = Math.round(idxAt(xAxis, c[1])), list = chart.getDataList(); let vol = 0;
+      for (let i = Math.max(0, Math.min(i0, i1)); i <= Math.min(list.length - 1, Math.max(i0, i1)); i++) vol += list[i].volume || 0;
+      lines.push(`${i1 - i0}봉, ${span((p1.timestamp || 0) - (p0.timestamp || 0))}`, `거래량 ${fmtVol(vol)}`);
+      figs.push(infoBox(mx, y1 + 8, lines, col, 'top', bounding));
+    }
+    return figs;
+  };
+}
+reg({ name: 'priceRange', totalStep: 3, createPointFigures: rangeFigs('price') });
+reg({ name: 'dateRange', totalStep: 3, createPointFigures: rangeFigs('date') });
+
+// ── 롱/숏 포지션 (트뷰처럼 계좌·리스크로 수량·손익 계산) ──
+const positionTV = (name, isLong) => ({
+  name, totalStep: 4, needDefaultPointFigure: true, needDefaultXAxisFigure: false, needDefaultYAxisFigure: true,
+  createPointFigures: ({ coordinates: c, overlay: o, chart, bounding }) => {
+    if (c.length < 2) return [];
+    const p = o.points, entry = p[0].value, target = p[1].value, pp = precisionOf(chart);
+    let stop, yStop;
+    if (c.length >= 3 && p[2] && p[2].value != null) { stop = p[2].value; yStop = c[2].y; }
+    else { stop = entry - (target - entry) / 2; yStop = c[0].y + (c[0].y - c[1].y) / 2; }
+    const x = Math.min(c[0].x, c[1].x), w = Math.max(Math.abs(c[1].x - c[0].x), 2);
+    const box = (y1, y2, col) => polyFill([{ x, y: y1 }, { x: x + w, y: y1 }, { x: x + w, y: y2 }, { x, y: y2 }], col);
+    const acc = +OPT(o, 'account', 1000), risk = +OPT(o, 'risk', 1), mode = OPT(o, 'riskMode', '%'), qdp = +OPT(o, 'qtyDp', 3);
+    const riskAmt = mode === '%' ? acc * risk / 100 : risk, perUnit = Math.abs(entry - stop) || 1e-12;
+    const qty = Math.floor(riskAmt / perUnit * Math.pow(10, qdp)) / Math.pow(10, qdp);
+    const rrv = Math.abs(target - entry) / perUnit, tAmt = qty * Math.abs(target - entry), sAmt = qty * Math.abs(entry - stop);
+    const ticks = v => Math.round(Math.abs(v) * Math.pow(10, pp)).toLocaleString('en-US');
+    const tUp = c[1].y < c[0].y, compact = OPT(o, 'compact', false), cx = x + w / 2;
+    const G = '#089981', Rd = '#F23645';
+    const tLines = compact ? [`${sgn(pct(entry, target))}%`] : [`목표: ${fmtPx(chart, target)} (${sgn(pct(entry, target))}%) ${ticks(target - entry)}, 금액: ${tAmt.toFixed(2)}`];
+    const sLines = compact ? [`${sgn(pct(entry, stop))}%`] : [`손절: ${fmtPx(chart, stop)} (${sgn(pct(entry, stop))}%) ${ticks(entry - stop)}, 금액: ${sAmt.toFixed(2)}`];
+    const mLines = compact ? [`${rrv.toFixed(2)}`] : [`${isLong ? '롱' : '숏'} · 수량: ${qty}`, `손익비: ${rrv.toFixed(2)}`];
+    return [
+      box(c[0].y, c[1].y, hexA(G, 0.2)), box(c[0].y, yStop, hexA(Rd, 0.2)),
+      ln({ x, y: c[0].y }, { x: x + w, y: c[0].y }, { color: '#9598a1', size: 1 }),
+      infoBox(cx, c[1].y + (tUp ? -4 : 4), tLines, G, tUp ? 'bottom' : 'top', bounding),
+      infoBox(cx, yStop + (tUp ? 4 : -4), sLines, Rd, tUp ? 'top' : 'bottom', bounding),
+      infoBox(cx, c[0].y, mLines, isLong ? G : Rd, 'top', bounding)
+    ];
+  },
+  performEventMoveForDrawing: ({ currentStep, points, performPoint }) => {
+    if (currentStep === 3) { performPoint.timestamp = points[0].timestamp; performPoint.dataIndex = points[0].dataIndex; }
+  },
+  performEventPressedMove: ({ points, performPointIndex, performPoint }) => {
+    if (performPointIndex === 2) { performPoint.timestamp = points[0].timestamp; performPoint.dataIndex = points[0].dataIndex; }
+    if (performPointIndex === 0 && points[2]) { points[2].timestamp = points[0].timestamp; points[2].dataIndex = points[0].dataIndex; }
+  }
+});
+registerOverlay(positionTV('longPosition', true));
+registerOverlay(positionTV('shortPosition', false));
+
 // ═════ 툴바 구성 ═════
 const I = d => `<svg viewBox="0 0 24 24">${d}</svg>`;
 const dot = (x, y) => `<circle cx="${x}" cy="${y}" r="1.8"/>`;
@@ -415,21 +984,56 @@ const HINTS = {
   elliottDoubleCombo: '4번 클릭', elliottTripleCombo: '6번 클릭', brush: '누른 채로 드래그해서 그리기'
 };
 const SHORTCUTS = { segment: 'Alt+T', horizontalStraightLine: 'Alt+H', horizontalRayLine: 'Alt+J', verticalStraightLine: 'Alt+V', crossLine: 'Alt+C', fibonacciLine: 'Alt+F', rectBox: 'Alt+Shift+R' };
+Object.assign(ICONS, {
+  fibTrendExt: I(`<path d="M3 20L9 8L13 14" stroke-dasharray="2 2"/><path d="M13 4h9M13 9h9M13 14h9M13 19h9"/>`),
+  fibChannel: I(`<path d="M2 14L14 4M5 19L17 9M8 23L20 13" /><path d="M2 14L8 23" stroke-dasharray="2 2"/>`),
+  fibTimeZone: I(`<path d="M3 3v18M6 3v18M9 3v18M13 3v18M19 3v18"/>`),
+  fibSpeedFan: I(`<path d="M3 21L21 3M3 21L21 9M3 21L21 15M3 21L15 3"/>`),
+  fibCircles: I(`<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="10"/>`),
+  gannBox: I(`<rect x="3" y="3" width="18" height="18"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18M3 21L21 3"/>`),
+  gannFan: I(`<path d="M3 21L21 3M3 21L21 10M3 21L10 3M3 21L21 16M3 21L16 3"/>`),
+  pitchfork: I(`<path d="M3 20L13 12M8 6L22 6M10 18L22 18M8 6L10 18"/>`),
+  circleShape: I(`<circle cx="12" cy="12" r="8"/>`),
+  ellipseShape: I(`<ellipse cx="12" cy="12" rx="10" ry="6"/>`),
+  triangleShape: I(`<path d="M12 4L21 20H3z"/>`),
+  textTool: I(`<path d="M5 6V4h14v2M12 4v16M9 20h6"/>`),
+  callout: I(`<path d="M4 4h16v11H11l-5 4v-4H4z"/>`),
+  priceLabel: I(`<path d="M4 9h14l3 3-3 3H4z"/><path d="M8 15v5"/>`),
+  priceNote: I(`<path d="M4 18L12 10"/><circle cx="4" cy="18" r="1.6"/><rect x="12" y="6" width="9" height="7" rx="1"/>`),
+  arrowMarkUp: I(`<path d="M12 4l7 8h-4v8H9v-8H5z"/>`),
+  arrowMarkDown: I(`<path d="M12 20l7-8h-4V4H9v8H5z"/>`),
+  flagMark: I(`<path d="M6 21V4M6 4l12 4-12 5"/>`)
+});
+Object.assign(NAMES, {
+  segment: '추세선', rayLine: '레이', straightLine: '확장선',
+  fibTrendExt: '추세 기반 피보나치 확장', fibChannel: '피보나치 채널', fibTimeZone: '피보나치 시간대', fibSpeedFan: '피보나치 속도 저항 팬', fibCircles: '피보나치 원',
+  gannBox: '갠 박스', gannFan: '갠 팬', pitchfork: '피치포크',
+  circleShape: '원', ellipseShape: '타원', triangleShape: '삼각형',
+  textTool: '텍스트', callout: '말풍선', priceLabel: '가격 라벨', priceNote: '가격 메모', arrowMarkUp: '위 화살표', arrowMarkDown: '아래 화살표', flagMark: '깃발'
+});
+Object.assign(HINTS, {
+  fibTrendExt: '시작 → 끝 → 되돌림 지점 3번 클릭', fibChannel: '두 점으로 기준선, 세 번째 점으로 폭', pitchfork: '손잡이 → 고점 → 저점 3번 클릭',
+  textTool: '글자를 놓을 곳을 클릭', callout: '가리킬 곳 → 말풍선 위치', triangleShape: '세 꼭짓점을 클릭'
+});
 const GROUPS = [
-  { id: 'lines', title: '선', tools: ['segment', 'rayLine', 'straightLine', 'infoLine', 'trendAngle', 'arrowLine', 'horizontalStraightLine', 'horizontalRayLine', 'verticalStraightLine', 'crossLine'] },
+  { id: 'lines', title: '선', tools: ['segment', 'rayLine', 'infoLine', 'straightLine', 'trendAngle', 'arrowLine', 'horizontalStraightLine', 'horizontalRayLine', 'verticalStraightLine', 'crossLine'] },
   { id: 'channels', title: '채널', tools: ['parallelChannel', 'regressionTrend', 'flatTopBottom', 'disjointChannel'] },
-  { id: 'fib', title: '피보나치', tools: ['fibonacciLine'] },
+  { id: 'fib', title: '피보나치', tools: ['fibonacciLine', 'fibTrendExt', 'fibChannel', 'fibTimeZone', 'fibSpeedFan', 'fibCircles'] },
+  { id: 'gann', title: '갠·피치포크', tools: ['pitchfork', 'gannBox', 'gannFan'] },
   { id: 'patterns', title: '패턴', tools: ['xabcd', 'cypher', 'abcd', 'trianglePattern', 'threeDrives', 'headShoulders'] },
   { id: 'elliott', title: '엘리엇 파동', tools: ['elliottImpulse', 'elliottCorrection', 'elliottTriangle', 'elliottDoubleCombo', 'elliottTripleCombo'] },
   { id: 'predict', title: '예측', tools: ['longPosition', 'shortPosition', 'forecast'] },
   { id: 'measure', title: '측정', tools: ['priceRange', 'dateRange', 'datePriceRange'] },
-  { id: 'shapes', title: '도형·펜', tools: ['rectBox', 'brush'] }
+  { id: 'shapes', title: '도형·펜', tools: ['brush', 'rectBox', 'circleShape', 'ellipseShape', 'triangleShape'] },
+  { id: 'text', title: '텍스트·메모', tools: ['textTool', 'callout', 'priceLabel', 'priceNote', 'arrowMarkUp', 'arrowMarkDown', 'flagMark'] }
 ];
 // 채우기(배경) 투명도를 바꿀 수 있는 도구
-const FILLABLE = ['rectBox', 'parallelChannel', 'regressionTrend', 'flatTopBottom', 'disjointChannel', 'xabcd', 'cypher', 'trianglePattern', 'headShoulders', 'priceRange', 'dateRange', 'datePriceRange'];
-const NO_STYLE = ['longPosition', 'shortPosition'];
-// 상세 설정 창이 있는 도구
-const DETAIL = ['fibonacciLine'];
+const FILLABLE = ['rectBox', 'parallelChannel', 'regressionTrend', 'flatTopBottom', 'disjointChannel', 'xabcd', 'cypher', 'trianglePattern', 'headShoulders', 'circleShape', 'ellipseShape', 'triangleShape', 'pitchfork'];
+const NO_STYLE = ['longPosition', 'shortPosition', 'priceRange', 'dateRange', 'datePriceRange'];
+// 피보나치 레벨 표가 있는 도구
+const DETAIL = ['fibonacciLine', 'fibTrendExt', 'fibChannel'];
+// 그린 뒤 바로 글자 입력 창을 여는 도구
+const TEXT_FIRST = ['textTool', 'callout'];
 // 도구별 기본 스타일
 const DEFAULT_STYLE = { color: '#2962ff', size: 1, line: 'solid', fill: 0.15 };
 const TOOL_DEFAULTS = {
@@ -438,9 +1042,54 @@ const TOOL_DEFAULTS = {
   trianglePattern: { color: '#9c27b0', fill: 0.12 }, headShoulders: { color: '#089981', fill: 0.1 }, threeDrives: { color: '#f7c948' },
   elliottImpulse: { color: '#2962ff' }, elliottCorrection: { color: '#f23645' }, elliottTriangle: { color: '#ff9800' },
   elliottDoubleCombo: { color: '#089981' }, elliottTripleCombo: { color: '#9c27b0' },
-  forecast: { color: '#2962ff' }, priceRange: { color: '#2962ff', fill: 0.12 }, dateRange: { color: '#2962ff', fill: 0.12 }, datePriceRange: { color: '#2962ff', fill: 0.12 },
-  regressionTrend: { color: '#2962ff', fill: 0.08 }, parallelChannel: { color: '#2962ff', fill: 0.1 }
+  forecast: { color: '#2962ff' }, regressionTrend: { color: '#2962ff', fill: 0.08 }, parallelChannel: { color: '#2962ff', fill: 0.1 },
+  pitchfork: { color: '#F23645', fill: 0.08 }, gannBox: { color: '#787b86' }, gannFan: { color: '#787b86' }, fibTimeZone: { color: '#2962ff' },
+  circleShape: { color: '#9c27b0', fill: 0.15 }, ellipseShape: { color: '#ff9800', fill: 0.15 }, triangleShape: { color: '#089981', fill: 0.15 },
+  textTool: { color: '#2962ff' }, callout: { color: '#2962ff' }, priceLabel: { color: '#2962ff' }, priceNote: { color: '#2962ff' },
+  arrowMarkUp: { color: '#089981' }, arrowMarkDown: { color: '#F23645' }, flagMark: { color: '#F23645' }
 };
+// ── 설정 창 항목 (도구마다): style = 스타일 탭 추가 항목, text = 글자 탭 ──
+const chk = (k, l, def) => ({ k, t: 'check', l, def: !!def });
+const sel = (k, l, def, opts) => ({ k, t: 'select', l, def, opts });
+const col = (k, l, def = '') => ({ k, t: 'color', l, def });
+const num = (k, l, def, step = 'any') => ({ k, t: 'num', l, def, step });
+const POS3 = [['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']], VPOS3 = [['top', '위'], ['middle', '가운데'], ['bottom', '아래']];
+const F_TEXT = (defText = '') => [{ k: 'text', t: 'textarea', l: '글자', def: defText }, col('textColor', '글자 색'), sel('fontSize', '글자 크기', 14, [10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40].map(v => [v, v + 'px'])), chk('bold', '굵게'), chk('italic', '기울임')];
+const F_POS = (h, v) => [sel('textH', '가로 위치', h, POS3), sel('textV', '세로 위치', v, VPOS3)];
+const ENDS = [['normal', '보통'], ['arrow', '화살표']];
+const TOOL_OPTS = {};
+Object.keys(TREND_DEF).forEach(n => {
+  const D = { ...TREND_COMMON, ...TREND_DEF[n] };
+  TOOL_OPTS[n] = {
+    style: [chk('extL', '왼쪽으로 연장', D.extL), chk('extR', '오른쪽으로 연장', D.extR), chk('middle', '가운데 점', D.middle), chk('priceLabels', '가격 라벨', D.priceLabels),
+      sel('endL', '왼쪽 끝', D.endL, ENDS), sel('endR', '오른쪽 끝', D.endR, ENDS),
+      chk('stats', '통계 표시', D.stats), chk('sPrice', '└ 가격 변화·%', D.sPrice), chk('sBars', '└ 봉 수·기간', D.sBars), chk('sAngle', '└ 각도', D.sAngle), sel('statsPos', '통계 위치', D.statsPos, POS3)],
+    text: [...F_TEXT(), ...F_POS('center', 'top')]
+  };
+});
+TOOL_OPTS.horizontalStraightLine = { style: [chk('showPrice', '가격축에 가격 표시', true)], text: [...F_TEXT(), ...F_POS('right', 'top')] };
+TOOL_OPTS.horizontalRayLine = { style: [chk('showPrice', '가격축에 가격 표시', true)], text: [...F_TEXT(), ...F_POS('left', 'top')] };
+TOOL_OPTS.verticalStraightLine = { text: [...F_TEXT(), sel('textV', '세로 위치', 'top', VPOS3)] };
+TOOL_OPTS.crossLine = { text: F_TEXT() };
+const CH_OPTS = mid => [chk('extL', '왼쪽으로 연장', false), chk('extR', '오른쪽으로 연장', false), chk('middle', '가운데 선', mid), col('midColor', '가운데 선 색'), chk('bg', '배경', true), col('bgColor', '배경 색')];
+TOOL_OPTS.parallelChannel = { style: CH_OPTS(true), text: [...F_TEXT(), ...F_POS('center', 'top')] };
+TOOL_OPTS.flatTopBottom = { style: CH_OPTS(false), text: [...F_TEXT(), ...F_POS('center', 'top')] };
+TOOL_OPTS.disjointChannel = { style: CH_OPTS(false), text: [...F_TEXT(), ...F_POS('center', 'top')] };
+TOOL_OPTS.regressionTrend = { style: [num('devUp', '위 편차 (σ)', 2), num('devDn', '아래 편차 (σ)', 2), chk('useUp', '위 선', true), chk('useDn', '아래 선', true), chk('extR', '오른쪽으로 연장', false), chk('showR', '피어슨 R 표시', true), chk('bg', '배경', true)] };
+const SHAPE = [chk('bg', '배경', true), col('bgColor', '배경 색')];
+TOOL_OPTS.rectBox = { style: [...SHAPE, chk('extL', '왼쪽으로 연장', false), chk('extR', '오른쪽으로 연장', false), chk('middle', '가운데 선', false)], text: [...F_TEXT(), ...F_POS('center', 'middle')] };
+['circleShape', 'ellipseShape', 'triangleShape'].forEach(n => { TOOL_OPTS[n] = { style: SHAPE, text: [...F_TEXT(), ...F_POS('center', 'middle')] }; });
+TOOL_OPTS.pitchfork = { style: [chk('inner', '안쪽 선 (0.5)', true), col('midColor', '안쪽 선 색'), ...SHAPE] };
+TOOL_OPTS.fibTimeZone = { style: [chk('oneColor', '선을 모두 한 색으로', false)] };
+['fibSpeedFan', 'gannBox', 'gannFan'].forEach(n => { TOOL_OPTS[n] = { style: [chk('bg', '배경', true)] }; });
+TOOL_OPTS.textTool = { text: [...F_TEXT('텍스트'), chk('bgOn', '배경 상자', false), col('bgColor', '배경 색', '#2962ff'), chk('borderOn', '테두리', false)] };
+TOOL_OPTS.callout = { text: F_TEXT('메모') };
+TOOL_OPTS.priceLabel = { text: [{ k: 'text', t: 'textarea', l: '추가 글자', def: '' }, sel('fontSize', '글자 크기', 12, [10, 11, 12, 14, 16, 20].map(v => [v, v + 'px'])), chk('bold', '굵게')] };
+TOOL_OPTS.priceNote = TOOL_OPTS.priceLabel;
+TOOL_OPTS.arrowMarkUp = TOOL_OPTS.arrowMarkDown = { style: [sel('markSize', '크기', 1, [[1, '작게'], [2, '보통'], [3, '크게'], [4, '아주 크게']])], text: F_TEXT() };
+TOOL_OPTS.flagMark = { text: F_TEXT() };
+const POS_OPTS = { style: [num('account', '계좌 크기', 1000), sel('riskMode', '리스크 단위', '%', [['%', '% (계좌 대비)'], ['amt', '금액']]), num('risk', '리스크', 1), sel('qtyDp', '수량 소수점', 3, [0, 1, 2, 3, 4, 5, 6, 8].map(v => [v, v + '자리'])), chk('compact', '간단히 표시', false)] };
+TOOL_OPTS.longPosition = TOOL_OPTS.shortPosition = POS_OPTS;
 
-window.TOOLKIT = { DETAIL, FIB_DEF, ICONS, NAMES, HINTS, SHORTCUTS, GROUPS, FILLABLE, NO_STYLE, DEFAULT_STYLE, TOOL_DEFAULTS, hexA };
+window.TOOLKIT = { DETAIL, FIB_DEF, TOOL_OPTS, TEXT_FIRST, ICONS, NAMES, HINTS, SHORTCUTS, GROUPS, FILLABLE, NO_STYLE, DEFAULT_STYLE, TOOL_DEFAULTS, hexA };
 })();
