@@ -1247,6 +1247,7 @@ function updateTopBar() {
 
 function buildGrid() {
   hideDrawBar();
+  $('#grid').classList.remove('max');
   cells.forEach(c => c.destroy()); cells = [];
   const n = GRIDS[L.grid];
   while (L.cells.length < n) L.cells.push(clone(L.cells[L.active] || L.cells[0]));
@@ -1548,7 +1549,8 @@ function wlNav(dir) {
   if (!list.length) return toast('관심종목이 비어 있어요');
   const st = activeCell().st, cur = list.findIndex(w => w.market === st.market && w.symbol === st.symbol);
   const i = dir === 'first' ? 0 : dir === 'last' ? list.length - 1 : cur < 0 ? (dir > 0 ? 0 : list.length - 1) : cur + dir;
-  if (i < 0 || i >= list.length || i === cur) return;
+  if (i < 0 || i >= list.length) return toast(i < 0 ? '첫 종목이에요' : '마지막 종목이에요', 1200);
+  if (i === cur) return;
   const w = list[i]; changeSymbol(w.market, w.symbol);
   const row = wlRowMap.get(w.market + ':' + w.symbol); if (row) row.scrollIntoView({ block: 'nearest' });
 }
@@ -3012,8 +3014,8 @@ function updateMobileBar() {
   if (!L || !cells.length) return;
   $('#mTf').textContent = activeCell().st.tf;
   const n = cells.length;
-  $('#mCell').style.visibility = n > 1 ? 'visible' : 'hidden';
-  $('#mCell').textContent = `칸 ${L.active + 1}/${n}`;
+  $('#mCell').style.display = n > 1 ? '' : 'none';
+  $('#mCell').textContent = $('#grid').classList.contains('max') ? `${L.active + 1}/${n}` : `⊞ ${n}`;
 }
 $('#mTf').onclick = e => {
   e.stopPropagation();
@@ -3024,7 +3026,17 @@ $('#mTf').onclick = e => {
   const m = $('#tfMenu'); m.style.left = Math.max(4, Math.min(m.getBoundingClientRect().left, innerWidth - m.offsetWidth - 6)) + 'px';
 };
 $('#tfMenu').addEventListener('click', e => { const b = e.target.closest('[data-tf]'); if (b) { changeTf(b.dataset.tf); closeMenus(); } });
-$('#mCell').onclick = () => { setActive((L.active + 1) % cells.length); updateMobileBar(); };
+// 폰 분할: 전체 보기 → 1칸 → 2칸 → … → 다시 전체
+$('#mCell').onclick = () => {
+  const g = $('#grid'), n = cells.length;
+  if (!g.classList.contains('max')) { g.classList.add('max'); setActive(0); }
+  else if (L.active < n - 1) setActive(L.active + 1);
+  else g.classList.remove('max');
+  setTimeout(() => cells.forEach(c => { c.chart.resize(); c.fitPanes(); }), 30);
+  updateMobileBar();
+};
+$('#mPrev').onclick = () => wlNav(-1);
+$('#mNext').onclick = () => wlNav(1);
 // 관심종목 화면에서 종목을 고르면 차트로 돌아가기
 $('#wl').addEventListener('click', e => { if (isMobile() && e.target.closest('.wl-row[data-k]') && !e.target.closest('[data-del],[data-star]')) setView('chart'); });
 // 폰에서 그리는 중에는 위에 안내 + 취소 버튼

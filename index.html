@@ -187,9 +187,13 @@
   body.mobile #right{position:fixed;inset:0;top:calc(46px + env(safe-area-inset-top));bottom:calc(56px + env(safe-area-inset-bottom));width:auto;z-index:40;border:0}
   body.mobile #right .wl-row,body.mobile #right .wl-head{grid-template-columns:1fr 96px 72px 64px 24px;padding:12px 14px;font-size:15px}
   body.mobile #right .wl-head{font-size:12px;padding:6px 14px}
-  body.mobile #grid{grid-template:1fr/1fr!important}
-  body.mobile #grid .cell:not(.act){display:none}
-  body.mobile #grid .cell.act{outline:0}
+  /* 폰: 분할 칸을 한 화면에 같이 (세로로 쌓기) */
+  body.mobile #grid[data-g="2h"],body.mobile #grid[data-g="2v"]{grid-template:1fr 1fr/1fr}
+  body.mobile #grid[data-g="3"]{grid-template:1fr 1fr 1fr/1fr} body.mobile #grid[data-g="3"] .cell:first-child{grid-row:auto}
+  body.mobile #grid[data-g="6"]{grid-template:1fr 1fr 1fr/1fr 1fr}
+  body.mobile #grid[data-g="8"]{grid-template:repeat(4,1fr)/1fr 1fr}
+  body.mobile #grid.max{grid-template:1fr/1fr!important}
+  body.mobile #grid.max .cell.act{outline:0}
   body.mobile #symBtn{font-size:15px;padding:5px 10px}
   body.mobile #price{font-size:15px;margin-left:4px;min-width:0}
   body.mobile #drawBar{top:auto;bottom:8px}
@@ -210,6 +214,8 @@
   #mnav button.on{color:var(--accent)}
   #mTf{font-weight:700;min-width:44px;border:1px solid var(--line)}
   #mCell{border:1px solid var(--line);font-size:12px}
+  .navarr{font-size:22px;line-height:1;padding:3px 7px;color:var(--muted)} .navarr:active{color:var(--accent)}
+  body.mobile #symBtn{max-width:40vw;overflow:hidden;text-overflow:ellipsis}
   .sheet{position:fixed;left:0;right:0;bottom:0;z-index:55;background:var(--panel);border-top:1px solid var(--line);border-radius:14px 14px 0 0;max-height:78vh;overflow-y:auto;padding:8px 12px calc(12px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .2s ease;box-shadow:0 -8px 30px rgba(0,0,0,.4)}
   .sheet.show{transform:none}
   .sheet .grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:2px auto 8px}
@@ -291,7 +297,9 @@
   <div id="top">
     <button id="btnLayout" class="donly" title="레이아웃">▦ 레이아웃</button>
     <div class="sep donly"></div>
+    <button id="mPrev" class="monly navarr" title="이전 관심종목">‹</button>
     <button id="symBtn" title="종목 검색 (차트에서 아무 글자나 입력해도 열림)">BTCUSDT</button>
+    <button id="mNext" class="monly navarr" title="다음 관심종목">›</button>
     <span id="price">-</span>
     <span id="rpBadge">REPLAY</span>
     <span style="flex:1" class="monly"></span>
