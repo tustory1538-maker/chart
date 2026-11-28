@@ -2836,6 +2836,7 @@ function tgtLabel(a) {
   return '';
 }
 function describeAlert(a) {
+  if (a.kind === 'bar') return `${a.tf} 봉 마감${a.freq === 'once' ? ' (다음 한 번)' : ''}`;
   if (a.kind === 'ind') return `${IND_NAMES[a.ind] || a.ind} · ${((IND_CONDS[a.ind] || []).find(c => c[0] === a.cond) || [])[1] || a.cond}`;
   if (MOVE_OPS.includes(a.op)) return `가격 ${a.bars}봉 안에 ${AL_OPS[a.op].split(' ')[0]} ${a.op.endsWith('Pct') ? a.amt + '%' : fmtA(a, a.amt)}`;
   return `가격 ${AL_OPS[a.op]} ${tgtLabel(a)}`;
@@ -2972,6 +2973,7 @@ const inside = (v, c) => v >= c.dn && v <= c.up;
 function checkAlert(a, f, mode, list, i, ind) {
   const bar = list[i], rt = AL.rt[a.id] || (AL.rt[a.id] = {});
   const realtime = a.freq !== 'close';
+  if (a.kind === 'bar') return mode === 'close' && allowFire({ ...a, freq: 'close' }, bar); // 봉이 마감될 때마다
   if (a.kind === 'ind') {
     if (a.cond === 'newBar') return mode === 'close';
     if (realtime !== (mode === 'tick')) return false;
@@ -3155,13 +3157,18 @@ function renderAlertModal() {
   const d = alDraft, cell = activeCell(), pp = (infoCache[d.market + ':' + d.symbol] || {}).pp ?? cell.pp;
   const inds = chartIndsFor(cell.st.market === d.market && cell.st.symbol === d.symbol ? cell : cell);
   const opt = (v, t, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(t)}</option>`;
-  const srcVal = d.kind === 'ind' ? 'ind:' + d.ind : 'price';
+  const srcVal = d.kind === 'ind' ? 'ind:' + d.ind : d.kind === 'bar' ? 'bar' : 'price';
+  // 지표 알림은 지금 차트에 띄운 지표만 (수정 중인 알림의 지표는 계속 보이게)
+  const indSrc = Object.keys(IND_CONDS).filter(n => cell.st.main.includes(n) || cell.st.sub.includes(n) || (d.kind === 'ind' && d.ind === n));
   const isDraw = d.tgt && d.tgt.type === 'draw';
   const drawCh = isDraw && DRAW_CH.includes(d.tgt.name);
   let html = `<div class="ar"><label>종목</label><div><b>${esc(d.symbol)}</b> <span class="m">${MARKETS[d.market].badge}</span></div></div>
     <div class="ar"><label>타임프레임</label><select id="afTf">${TF_SHOW.map(t => opt(t, t, d.tf)).join('')}</select></div>
-    <div class="ar"><label>조건</label><select id="afSrc">${opt('price', '가격', srcVal)}${Object.keys(IND_CONDS).map(n => opt('ind:' + n, IND_NAMES[n], srcVal)).join('')}</select></div>`;
-  if (d.kind === 'ind') {
+    <div class="ar"><label>조건</label><select id="afSrc">${opt('price', '가격', srcVal)}${opt('bar', '봉 마감', srcVal)}${indSrc.map(n => opt('ind:' + n, IND_NAMES[n], srcVal)).join('')}</select></div>
+    ${indSrc.length < Object.keys(IND_CONDS).length && d.kind !== 'ind' ? `<div class="ar"><label></label><span class="m" style="font-size:11px">지표 알림은 그 지표를 차트에 띄워야 나와요</span></div>` : ''}`;
+  if (d.kind === 'bar') {
+    html += `<div class="ar"><label></label><span class="m">${esc(d.tf)} 봉이 마감될 때 울려요</span></div>`;
+  } else if (d.kind === 'ind') {
     html += `<div class="ar"><label></label><select id="afCond">${IND_CONDS[d.ind].map(([k, t]) => opt(k, t, d.cond)).join('')}</select></div>`;
   } else {
     const ops = isDraw ? (drawCh ? CH_OPS : LINE_OPS) : [...LINE_OPS, ...CH_OPS, ...MOVE_OPS];
@@ -3181,7 +3188,8 @@ function renderAlertModal() {
         <div class="ar"><label>봉 개수</label><input id="afBars" type="number" step="1" min="1" value="${d.bars}"></div>`;
     }
   }
-  html += `<div class="ar"><label>빈도</label><select id="afFreq">${Object.entries(AL_FREQ).map(([k, t]) => opt(k, t, d.freq)).join('')}</select></div>
+  const freqs = d.kind === 'bar' ? [['close', '봉 마감마다'], ['once', '다음 봉 마감 한 번만']] : Object.entries(AL_FREQ);
+  html += `<div class="ar"><label>빈도</label><select id="afFreq">${freqs.map(([k, t]) => opt(k, t, d.freq)).join('')}</select></div>
     <div class="ar"><label>메시지</label><input id="afMsg" type="text" placeholder="${esc(describeAlert(d))}" value="${esc(d.msg || '')}"></div>
     <div class="ar"><label>알림 방식</label><div><label class="ck"><input type="checkbox" id="afSound" ${d.sound !== false ? 'checked' : ''}> 소리</label><span class="m">+ 팝업 · 시스템 알림</span></div></div>`;
   $('#alBody').innerHTML = html;
@@ -3192,13 +3200,15 @@ function renderAlertModal() {
 function readAlertForm() {
   const d = alDraft, cell = activeCell(), v = id => $(id) ? $(id).value : null;
   d.tf = v('#afTf') || d.tf;
-  const src = v('#afSrc');
-  if (src && src.startsWith('ind:')) {
+  const src = v('#afSrc'), prevKind = d.kind;
+  if (src === 'bar') {
+    if (d.kind !== 'bar') { d.kind = 'bar'; d.freq = 'close'; }
+  } else if (src && src.startsWith('ind:')) {
     const n = src.slice(4);
-    if (d.kind !== 'ind' || d.ind !== n) { d.kind = 'ind'; d.ind = n; d.params = paramsOf(cell, n); d.cond = IND_CONDS[n][0][0]; if (d.freq === 'once') d.freq = 'bar'; }
+    if (d.kind !== 'ind' || d.ind !== n) { d.kind = 'ind'; d.ind = n; d.params = paramsOf(cell, n); d.cond = IND_CONDS[n][0][0]; if (prevKind !== 'ind') d.freq = 'bar'; }
     else d.cond = v('#afCond') || d.cond;
   } else if (src === 'price') {
-    if (d.kind === 'ind') { d.kind = 'price'; d.op = 'cross'; d.tgt = { type: 'value', v: cell.lastBar ? +cell.lastBar.close.toFixed(cell.pp) : 0 }; d.freq = 'once'; }
+    if (d.kind !== 'price') { d.kind = 'price'; d.op = 'cross'; d.tgt = { type: 'value', v: cell.lastBar ? +cell.lastBar.close.toFixed(cell.pp) : 0 }; d.freq = 'once'; }
     else {
       const prevOp = d.op; d.op = v('#afOp') || d.op;
       const grp = o => LINE_OPS.includes(o) ? 'l' : CH_OPS.includes(o) ? 'c' : 'm';
@@ -3217,7 +3227,7 @@ function readAlertForm() {
       if ($('#afBars')) d.bars = Math.max(1, Math.round(+v('#afBars') || 1));
     }
   }
-  d.freq = v('#afFreq') || d.freq;
+  if (d.kind === prevKind) d.freq = v('#afFreq') || d.freq; // 조건 종류를 바꾼 순간엔 그 종류의 기본 빈도로
   d.msg = (v('#afMsg') || '').trim();
   d.sound = $('#afSound') ? $('#afSound').checked : d.sound;
 }
