@@ -1537,8 +1537,13 @@ const left = $('#left');
 const groupCur = LS.get('groupCur', {});
 const ICO = d => `<svg viewBox="0 0 24 24">${d}</svg>`;
 function groupTool(g) { return groupCur[g.id] && g.tools.includes(groupCur[g.id]) ? groupCur[g.id] : g.tools[0]; }
+// 작도 즐겨찾기: ☆ 누른 도구가 왼쪽 툴바 맨 위(폰은 작도 시트 맨 위)에 모임
+const drawFavs = () => LS.get('drawFav', []).filter(t => TK.ICONS[t]);
+function toggleDrawFav(t) { const f = drawFavs(), i = f.indexOf(t); i >= 0 ? f.splice(i, 1) : f.push(t); LS.set('drawFav', f); renderLeft(); }
 function renderLeft() {
+  const favs = drawFavs();
   left.innerHTML = `<button id="btnCursor" class="tb" title="커서 (Esc)">${ICO('<path d="M6 3l12 9-5.5 1L16 20l-2.5 1-3-7L6 17z"/>')}</button><div class="sep"></div>` +
+    (favs.length ? favs.map(t => `<div class="tg fav"><button class="tb" data-tool="${t}" title="★ ${TK.NAMES[t]}${TK.SHORTCUTS[t] ? ' (' + TK.SHORTCUTS[t] + ')' : ''}">${TK.ICONS[t]}</button></div>`).join('') + '<div class="sep"></div>' : '') +
     TK.GROUPS.map(g => {
       const t = groupTool(g);
       return `<div class="tg" data-g="${g.id}"><button class="tb" data-tool="${t}" title="${TK.NAMES[t]}${TK.SHORTCUTS[t] ? ' (' + TK.SHORTCUTS[t] + ')' : ''}">${TK.ICONS[t]}</button>${g.tools.length > 1 ? `<button class="more" data-more="${g.id}" title="${g.title} 도구 모두 보기">›</button>` : ''}</div>`;
@@ -1592,17 +1597,25 @@ function startTool(name) {
   setActiveTool(name);
   if (TK.HINTS[name]) toast(TK.HINTS[name], 3000);
 }
+let flyAt = null;
 function openFly(gid, anchor) {
   const g = TK.GROUPS.find(x => x.id === gid); if (!g) return;
-  const m = $('#toolFly');
-  m.innerHTML = `<div class="t">${g.title}</div>` + g.tools.map(t => `<div class="row fly ${t === activeTool ? 'cur' : ''}" data-fly="${t}"><span class="fi">${TK.ICONS[t]}</span><span style="flex:1">${TK.NAMES[t]}</span><span class="m">${TK.SHORTCUTS[t] || ''}</span></div>`).join('');
+  const m = $('#toolFly'), favs = drawFavs(); flyAt = gid;
+  m.innerHTML = `<div class="t">${g.title} <span class="m">☆ = 맨 위에 고정</span></div>` + g.tools.map(t => `<div class="row fly ${t === activeTool ? 'cur' : ''}" data-fly="${t}"><span class="fi">${TK.ICONS[t]}</span><span style="flex:1">${TK.NAMES[t]}</span><span class="m">${TK.SHORTCUTS[t] || ''}</span><button class="dfav ${favs.includes(t) ? 'on' : ''}" data-dfav="${t}" title="즐겨찾기">${favs.includes(t) ? '★' : '☆'}</button></div>`).join('');
   closeMenus();
   const r = anchor.getBoundingClientRect();
   m.classList.add('show');
   m.style.left = (r.right + 4) + 'px';
   m.style.top = Math.max(4, Math.min(r.top, innerHeight - m.offsetHeight - 8)) + 'px';
 }
-$('#toolFly').addEventListener('click', e => { const r = e.target.closest('[data-fly]'); if (!r) return; closeMenus(); startTool(r.dataset.fly); });
+$('#toolFly').addEventListener('click', e => {
+  const f = e.target.closest('[data-dfav]');
+  if (f) { // 별표: 메뉴 안 닫고 그대로 다시 그림
+    e.stopPropagation(); toggleDrawFav(f.dataset.dfav);
+    const tg = left.querySelector(`.tg[data-g="${flyAt}"]`); if (tg) openFly(flyAt, tg); return;
+  }
+  const r = e.target.closest('[data-fly]'); if (!r) return; closeMenus(); startTool(r.dataset.fly);
+});
 let lpTimer = null, lpFired = false;
 left.addEventListener('pointerdown', e => {
   const tg = e.target.closest('.tg'); lpFired = false;
@@ -2324,7 +2337,7 @@ function dataTabHTML() {
     <p class="note">레이아웃·작도·지표·관심종목은 기기마다 따로 저장돼요. 내보낸 파일을 다른 기기에서 가져오면 똑같이 옮겨져요.</p>
     <div class="srow btns"><button id="btnExport">⬇ 내보내기</button><button id="btnImport">⬆ 가져오기</button><input type="file" id="importFile" accept=".json,application/json" hidden></div>`;
 }
-const BACKUP_KEY = /^(layouts|curLayout|layout:|draw:|watchlist|wlSort$|toolStyle:|tpl:|groupCur|alerts$|typeFav$)/;
+const BACKUP_KEY = /^(layouts|curLayout|layout:|draw:|watchlist|wlSort$|toolStyle:|tpl:|groupCur|alerts$|typeFav$|drawFav$)/;
 function bindDataTab() {
   if ($('#syncOn')) $('#syncOn').onclick = async () => {
     const t = $('#syncToken').value.trim(); if (!t) return;
@@ -3278,7 +3291,7 @@ const Sync = (() => {
   // 동기화 규칙: ① 항상 먼저 받아오고 그다음 올림 ② 시계 대신 버전 번호(v)로 판단
   // ③ 저장 항목(관심종목·레이아웃·종목별 작도·도구 스타일…)마다 따로 비교해서 바뀐 것만 반영
   // ④ 같은 항목을 양쪽에서 바꿨으면 나중에 바꾼 쪽 우선
-  const SYNC_KEY = /^(layouts|layout:|draw:|watchlist|wlSort$|toolStyle:|tpl:|groupCur|alerts$|typeFav$)/; // curLayout은 기기마다 따로
+  const SYNC_KEY = /^(layouts|layout:|draw:|watchlist|wlSort$|toolStyle:|tpl:|groupCur|alerts$|typeFav$|drawFav$)/; // curLayout은 기기마다 따로
   const FILE = 'my-chart-sync.json', DESC = 'my-chart sync (내 차트 동기화 데이터)';
   const API = 'https://api.github.com';
   let busy = false, timer = null, timer2 = null, started = false, again = false;
@@ -3322,6 +3335,7 @@ const Sync = (() => {
       renderWatchlist(); connectWatchlist();
     }
     if (keys.includes('typeFav')) updateTypeBtn();
+    if (keys.includes('drawFav')) renderLeft();
     if (keys.includes('alerts')) { AL.list = LS.get('alerts', []); AL.rt = {}; renderAlerts(); syncFeeds(); cells.forEach(c => c.renderAlertMarks()); }
     if (keys.includes('groupCur')) { Object.keys(groupCur).forEach(k => delete groupCur[k]); Object.assign(groupCur, LS.get('groupCur', {})); renderLeft(); }
     if (keys.includes('layouts') || keys.includes('layout:' + curLayout)) {
@@ -3464,8 +3478,11 @@ $('#mnav').addEventListener('click', e => {
   else if (k === 'more') openSheet('#moreSheet', renderMoreSheet);
 });
 function renderToolSheet() {
-  $('#toolSheet').innerHTML = '<div class="grab"></div>' + TK.GROUPS.map(g => `<h5>${g.title}</h5><div class="tgrid">${g.tools.map(t =>
-    `<button data-st="${t}" class="${t === activeTool ? 'on' : ''}">${TK.ICONS[t]}<span>${TK.NAMES[t]}</span></button>`).join('')}</div>`).join('') +
+  const favs = drawFavs();
+  const tbtn = (t, star) => `<button data-st="${t}" class="${t === activeTool ? 'on' : ''}">${TK.ICONS[t]}<span>${TK.NAMES[t]}</span>${star ? `<i class="dfav ${favs.includes(t) ? 'on' : ''}" data-dfav="${t}">${favs.includes(t) ? '★' : '☆'}</i>` : ''}</button>`;
+  $('#toolSheet').innerHTML = '<div class="grab"></div>' +
+    `<h5>★ 즐겨찾기</h5>` + (favs.length ? `<div class="tgrid">${favs.map(t => tbtn(t, false)).join('')}</div>` : `<div class="note" style="padding:2px 4px 8px;color:var(--muted);font-size:12px">아래 도구의 ☆를 누르면 여기에 모여요</div>`) +
+    TK.GROUPS.map(g => `<h5>${g.title}</h5><div class="tgrid">${g.tools.map(t => tbtn(t, true)).join('')}</div>`).join('') +
     `<h5>작도 관리</h5><div class="tgrid">
       <button data-sa="magnet" class="${L.magnet !== 'off' ? 'on' : ''}"><span style="font-size:20px">🧲</span><span>자석: ${{ off: '끔', weak: '약', strong: '강' }[L.magnet]}</span></button>
       <button data-sa="lock" class="${L.lockAll ? 'on' : ''}"><span style="font-size:20px">🔒</span><span>${L.lockAll ? '잠금 풀기' : '모두 잠금'}</span></button>
@@ -3474,6 +3491,8 @@ function renderToolSheet() {
       <button data-sa="clear"><span style="font-size:20px">🗑</span><span>이 종목 전체 삭제</span></button></div>`;
 }
 $('#toolSheet').addEventListener('click', e => {
+  const f = e.target.closest('[data-dfav]');
+  if (f) { e.stopPropagation(); const sc = $('#toolSheet').scrollTop; toggleDrawFav(f.dataset.dfav); renderToolSheet(); $('#toolSheet').scrollTop = sc; return; }
   const t = e.target.closest('[data-st]');
   if (t) { closeSheets(); startTool(t.dataset.st); return; }
   const a = e.target.closest('[data-sa]'); if (!a) return;
@@ -3490,7 +3509,7 @@ function renderMoreSheet() {
     <div class="mrow" data-m="replay">⏪ ${R.on ? '리플레이 종료' : '리플레이'}</div>
     <div class="mrow" data-m="settings">⚙ 차트 설정</div>
     <div class="mrow" data-m="layout">▦ 레이아웃 · <b>${esc(layoutName())}</b></div>
-    <div class="mrow" data-m="grid">⊞ 화면 분할 · ${n}칸 ${n > 1 ? '(폰에선 한 칸씩 보여요)' : ''}</div>
+    <div class="mrow" data-m="grid">⊞ 화면 분할 · ${n}칸 ${n > 1 ? '(칸을 두 번 탭하면 크게)' : ''}</div>
     <div class="mrow" data-m="star">${editList().items.some(w => w.market === activeCell().st.market && w.symbol === activeCell().st.symbol) ? '★ 관심종목에서 빼기' : '☆ 관심종목에 추가'}</div>`;
 }
 $('#moreSheet').addEventListener('click', e => {
