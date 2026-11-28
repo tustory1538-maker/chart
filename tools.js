@@ -964,9 +964,13 @@ const positionTV = (name, isLong) => {
       const tLines = compact ? [`${sgn(pct(entry, tp.v))}%`] : [`목표: ${fmtPx(chart, tp.v)} (${sgn(pct(entry, tp.v))}%) ${ticks(tp.v - entry)}, 금액: ${tAmt.toFixed(2)}`];
       const sLines = compact ? [`${sgn(pct(entry, sl.v))}%`] : [`손절: ${fmtPx(chart, sl.v)} (${sgn(pct(entry, sl.v))}%) ${ticks(entry - sl.v)}, 금액: ${sAmt.toFixed(2)}`];
       const mLines = compact ? [`${rrv.toFixed(2)}`] : [`${isLong ? '롱' : '숏'} · 수량: ${qty}`, `손익비: ${rrv.toFixed(2)}`];
-      return [
+      const boxes = [
         box(c[0].y, tp.y, hexA(tOk ? G : Rd, 0.2)), box(c[0].y, sl.y, hexA(sOk ? Rd : G, 0.2)),
-        ln({ x, y: c[0].y }, { x: x + w, y: c[0].y }, { color: '#9598a1', size: 1 }),
+        ln({ x, y: c[0].y }, { x: x + w, y: c[0].y }, { color: '#9598a1', size: 1 })];
+      // 라벨은 선택했을 때(또는 그리는 중)만 — 설정에서 '라벨 항상 표시'를 켜면 항상
+      const ctx = window.TOOL_CTX || {}, showLbl = OPT(o, 'alwaysLbl', false) || ctx.selId === o.id || o.currentStep !== -1;
+      if (!showLbl) return boxes;
+      return [...boxes,
         infoBox(cx, tp.y + (tUp ? -4 : 4), tLines, tOk ? G : Rd, tUp ? 'bottom' : 'top', bounding),
         infoBox(cx, sl.y + (sUp ? -4 : 4), sLines, sOk ? Rd : G, sUp ? 'bottom' : 'top', bounding),
         infoBox(cx, c[0].y + (tUp ? 4 : -4), mLines, isLong ? G : Rd, tUp ? 'top' : 'bottom', bounding)
@@ -1152,7 +1156,7 @@ TOOL_OPTS.priceLabel = { text: [{ k: 'text', t: 'textarea', l: '추가 글자', 
 TOOL_OPTS.priceNote = TOOL_OPTS.priceLabel;
 TOOL_OPTS.arrowMarkUp = TOOL_OPTS.arrowMarkDown = { style: [sel('markSize', '크기', 1, [[1, '작게'], [2, '보통'], [3, '크게'], [4, '아주 크게']])], text: F_TEXT() };
 TOOL_OPTS.flagMark = { text: F_TEXT() };
-const POS_OPTS = { style: [num('account', '계좌 크기', 1000), sel('riskMode', '리스크 단위', '%', [['%', '% (계좌 대비)'], ['amt', '금액']]), num('risk', '리스크', 1), sel('qtyDp', '수량 소수점', 3, [0, 1, 2, 3, 4, 5, 6, 8].map(v => [v, v + '자리'])), chk('compact', '간단히 표시', false)] };
+const POS_OPTS = { style: [chk('alwaysLbl', '라벨 항상 표시 (끄면 선택했을 때만)', false), num('account', '계좌 크기', 1000), sel('riskMode', '리스크 단위', '%', [['%', '% (계좌 대비)'], ['amt', '금액']]), num('risk', '리스크', 1), sel('qtyDp', '수량 소수점', 3, [0, 1, 2, 3, 4, 5, 6, 8].map(v => [v, v + '자리'])), chk('compact', '간단히 표시', false)] };
 TOOL_OPTS.longPosition = TOOL_OPTS.shortPosition = POS_OPTS;
 
 window.TOOLKIT = { DETAIL, FIB_DEF, TOOL_OPTS, TEXT_FIRST, ICONS, NAMES, HINTS, SHORTCUTS, GROUPS, FILLABLE, NO_STYLE, DEFAULT_STYLE, TOOL_DEFAULTS, hexA };

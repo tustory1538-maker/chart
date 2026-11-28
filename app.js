@@ -741,6 +741,16 @@ class Cell {
       }
       lastTap = { t: now, x: e.clientX, y: e.clientY };
     });
+    // 빈 곳을 짧게 탭/클릭하면 작도 선택 풀기 (폰은 차트가 해제 신호를 안 줌)
+    let selDown = null;
+    this.cv.addEventListener('pointerdown', e => { selDown = { x: e.clientX, y: e.clientY, t: Date.now() }; }, true);
+    this.cv.addEventListener('pointerup', e => {
+      const d = selDown; selDown = null;
+      if (!d || !sel || e.button !== 0 || activeTool || pendingPos) return;
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || Date.now() - d.t > 400) return;
+      const tapAt = Date.now();
+      setTimeout(() => { if (lastOvTap < d.t && sel && !$('#dsModal').classList.contains('show')) hideDrawBar(); void tapAt; }, 60);
+    });
     // 롱/숏 한 번 클릭 배치 (끌면 그냥 차트 이동)
     let posDown = null;
     this.cv.addEventListener('pointerdown', e => { if (pendingPos && e.button === 0) posDown = { x: e.clientX, y: e.clientY }; }, true);
@@ -1657,8 +1667,15 @@ function toggleHide() {
 
 // ───────── 선택한 작도 편집 바 (도구마다 따로 저장) ─────────
 $('#dbSw').innerHTML = SWATCHES.map(c => `<span class="sw" data-c="${c}" style="background:${c}"></span>`).join('');
+// 선택이 바뀌면 롱/숏 라벨(선택했을 때만 보임)을 다시 그림
+function setSelId(id) {
+  const prev = TOOL_CTX.selId; if (prev === id) return;
+  TOOL_CTX.selId = id;
+  cells.forEach(c => [prev, id].forEach(x => { const o = x && c.chart.getOverlays({ id: x })[0]; if (o && /Position$/.test(o.name)) c.chart.overrideOverlay({ id: x, extendData: { ...o.extendData } }); }));
+}
 function showDrawBar(cell, o) {
-  sel = { cell, id: o.id };
+  sel = { cell, id: o.id }; lastOvTap = Date.now();
+  setSelId(o.id);
   const st = o.extendData?.st && o.extendData.st.color ? normSt(o.extendData.st) : null, styled = !!st;
   $('#dbName').textContent = TK.NAMES[o.name] || o.name;
   $('#drawBar').classList.toggle('nostyle', !styled);
@@ -1670,7 +1687,7 @@ function showDrawBar(cell, o) {
   }
   $('#drawBar').classList.add('show');
 }
-function hideDrawBar() { sel = null; $('#drawBar').classList.remove('show'); }
+function hideDrawBar() { sel = null; $('#drawBar').classList.remove('show'); if (typeof TOOL_CTX !== 'undefined') setSelId(null); }
 function selOverlay() { return sel ? sel.cell.chart.getOverlays({ id: sel.id })[0] : null; }
 function editSelected(patch) {
   const o = selOverlay(); if (!o || !o.extendData?.st) return;
