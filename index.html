@@ -52,7 +52,7 @@
   .cell{position:relative;min-width:0;min-height:0;background:var(--bg);outline:1px solid transparent;outline-offset:-1px}
   #grid.multi .cell.act{outline-color:var(--accent)}
   .cell .cv{position:absolute;inset:0}
-  .clabel{display:none;position:absolute;left:8px;top:6px;z-index:5;pointer-events:none;font-weight:700;font-size:12px;background:var(--panel);opacity:.85;padding:1px 6px;border-radius:4px}
+  .clabel{display:none;position:absolute;left:26px;top:6px;z-index:5;pointer-events:none;font-weight:700;font-size:12px;background:var(--panel);opacity:.85;padding:1px 6px;border-radius:4px}
   #grid.many .clabel{display:block}
   #grid[data-g="1"]{grid-template:1fr/1fr}
   #grid[data-g="2h"]{grid-template:1fr/1fr 1fr}
@@ -290,6 +290,9 @@
   .wl-row .x.st{visibility:visible;color:var(--muted)} .wl-row .x.st.on{color:#f7c948}
   body.mobile #right .wl-row .a,body.mobile #right .wl-head .a{display:none}
   body.mobile #right .wl-row .v{font-size:13px}
+  .lgfold{position:absolute;left:3px;top:5px;z-index:6;width:20px;height:20px;padding:0;display:flex;align-items:center;justify-content:center;font-size:12px;line-height:20px;color:var(--muted);background:transparent;border-radius:4px}
+  .lgfold:hover{background:var(--panel2);color:var(--text)}
+  body.mobile .lgfold{width:22px;height:22px;font-size:14px}
 </style>
 </head>
 <body>

@@ -48,7 +48,7 @@ const DEF_SETTINGS = {
   theme: 'dark', chartType: 'candle_solid',
   bodyUp: '#26a69a', bodyDown: '#ef5350', borderShow: true, borderUp: '#26a69a', borderDown: '#ef5350', wickShow: true, wickUp: '#26a69a', wickDown: '#ef5350',
   compareRule: 'current_open', lastLine: true, highLow: true,
-  statusOHLC: 'tv', statusInd: 'auto',
+  statusOHLC: 'tv', statusInd: 'auto', legendFold: 'ind',
   axisPos: 'right', scale: 'normal', invert: false, countdown: true,
   bg: '', gridV: true, gridH: true, gridColor: '', crossColor: '', textSize: 12, textColor: ''
 };
@@ -620,6 +620,10 @@ function fmtCountdown(ms) {
   return `${p(m)}:${p(s)}`;
 }
 
+// ───────── 왼쪽 위 상태 표시줄 접기 (기기마다 따로 기억) ─────────
+const legendFolded = () => LS.get('legendFolded', false);
+function setLegendFold(v) { LS.set('legendFolded', v); cells.forEach(c => c.applyStyles()); }
+
 // ───────── 하이킨아시 ─────────
 function haBar(b, p) {
   const c = (b.open + b.high + b.low + b.close) / 4, o = p ? (p.open + p.close) / 2 : (b.open + b.close) / 2;
@@ -662,6 +666,10 @@ class Cell {
     this.el = document.createElement('div'); this.el.className = 'cell';
     this.cv = document.createElement('div'); this.cv.className = 'cv';
     this.el.appendChild(this.cv);
+    this.fold = document.createElement('button'); this.fold.className = 'lgfold'; this.fold.title = '상태 표시줄 접기/펴기';
+    this.fold.addEventListener('pointerdown', e => e.stopPropagation());
+    this.fold.addEventListener('click', e => { e.stopPropagation(); setLegendFold(!legendFolded()); });
+    this.el.appendChild(this.fold);
     this.lb = document.createElement('div'); this.lb.className = 'clabel';
     this.el.appendChild(this.lb);
     $('#grid').appendChild(this.el);
@@ -1159,9 +1167,9 @@ class Cell {
             extendTexts: [{ ...lastText, show: !!s.countdown, position: 'below_price', updateInterval: 1000, backgroundColor: null }]
           }
         },
-        tooltip: { showRule: s.statusOHLC === 'none' ? 'none' : 'always', title: { template: this.titleTpl() }, legend: { template: d => this.statusLegend(d) } }
+        tooltip: { offsetLeft: 24, showRule: s.statusOHLC === 'none' ? 'none' : 'always', title: { template: this.titleTpl() }, legend: { template: d => this.statusLegend(d) } }
       },
-      indicator: { tooltip: { showRule: rule(s.statusInd) }, bars: [{ upColor: hexA(s.bodyUp, 0.6), downColor: hexA(s.bodyDown, 0.6), noChangeColor: hexA(s.bodyUp, 0.6) }] },
+      indicator: { tooltip: { offsetLeft: 24, showRule: legendFolded() ? 'none' : rule(s.statusInd) }, bars: [{ upColor: hexA(s.bodyUp, 0.6), downColor: hexA(s.bodyDown, 0.6), noChangeColor: hexA(s.bodyUp, 0.6) }] },
       grid: { show: true, horizontal: { show: s.gridH, ...gc }, vertical: { show: s.gridV, ...gc } },
       ...(s.crossColor ? { crosshair: { horizontal: { line: { color: s.crossColor } }, vertical: { line: { color: s.crossColor } } } } : {}),
       xAxis: { tickText: { size: +s.textSize, ...tc } },
@@ -1169,11 +1177,14 @@ class Cell {
     });
     this.applyAxis();
     this.el.style.background = s.bg || 'var(--bg)';
+    this.fold.innerHTML = `<svg viewBox="0 0 12 12" width="12" height="12" style="transform:rotate(${legendFolded() ? -90 : 0}deg)"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    this.fold.style.display = s.statusOHLC === 'none' && s.statusInd === 'none' ? 'none' : '';
   }
   titleTpl() { const m = this.st.market; return m === 'upbit' ? '{ticker} · {period} · 업비트' : `{ticker}${m === 'futures' ? ' 무기한' : ''} · {period} · 바이낸스${m === 'spot' ? ' 현물' : ''}`; }
   // 상태 표시줄 (차트 왼쪽 위)
   statusLegend(data) {
     const k = data && data.current; if (!k) return [];
+    if (legendFolded() && L.settings.legendFold === 'name') return [];
     const s = L.settings, f = v => fmtPrice(v, this.pp), up = s.bodyUp, dn = s.bodyDown;
     const lab = s.theme === 'light' ? '#131722' : '#d1d4dc';
     const chgText = (d, base) => `${d > 0 ? '+' : ''}${f(d)} (${d > 0 ? '+' : ''}${(d / base * 100).toFixed(2)}%)`;
@@ -1782,7 +1793,8 @@ const SET_TABS = [
   ] },
   { id: 'status', t: '상태 표시줄', items: [
     { type: 'select', k: 'statusOHLC', label: '시고저종 정보', opts: [['tv', '트뷰처럼 (평소 현재가, 십자선 땐 시고저종)'], ['always', '시고저종 항상'], ['none', '숨김']] },
-    { type: 'select', k: 'statusInd', label: '지표 값', opts: STATUS_OPTS }
+    { type: 'select', k: 'statusInd', label: '지표 값', opts: STATUS_OPTS },
+    { type: 'select', k: 'legendFold', label: '▾ 버튼으로 접을 때', opts: [['ind', '지표만 접기'], ['name', '종목 이름만 남기고 모두 접기']] }
   ] },
   { id: 'scale', t: '스케일', items: [
     { type: 'select', k: 'axisPos', label: '가격 축 위치', opts: [['right', '오른쪽'], ['left', '왼쪽']] },
