@@ -417,6 +417,28 @@ reg({
 
 
 // ════════════ 트뷰식 도구 (위 기본 정의를 덮어씀) ════════════
+// ── Shift 고정: 선은 0·45·90도, 사각형·타원은 정사각형·원 (그리는 중이든 점을 끄는 중이든) ──
+function snapHook(kind, maxIdx = 1) {
+  return ({ points, performPointIndex: i, performPoint: pt }) => {
+    const ctx = window.TOOL_CTX; if (!ctx || !ctx.shift || i == null || i < 0 || i > maxIdx || !pt) return;
+    const anchor = points[i === 0 ? 1 : 0]; if (!anchor || anchor === pt || anchor.value == null) return;
+    const ch = ctx.chart && ctx.chart(); if (!ch) return;
+    const toPx = p => ch.convertToPixel(p.timestamp != null ? { timestamp: p.timestamp, value: p.value } : { dataIndex: p.dataIndex, value: p.value }, { paneId: 'candle_pane' });
+    const a = toPx(anchor), b = toPx(pt); if (!a || !b || a.x == null || b.x == null) return;
+    let dx = b.x - a.x, dy = b.y - a.y;
+    if (kind === 'square') { const d = Math.max(Math.abs(dx), Math.abs(dy)); dx = (dx < 0 ? -1 : 1) * d; dy = (dy < 0 ? -1 : 1) * d; }
+    else {
+      const k = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
+      if (k % 2 === 0) { if (k % 4 === 0) dy = 0; else dx = 0; }
+      else { const d = (Math.abs(dx) + Math.abs(dy)) / 2; dx = (dx < 0 ? -1 : 1) * d; dy = (dy < 0 ? -1 : 1) * d; }
+    }
+    const r = ch.convertFromPixel([{ x: a.x + dx, y: a.y + dy }], { paneId: 'candle_pane' })[0]; if (!r) return;
+    if (r.timestamp != null) pt.timestamp = r.timestamp;
+    if (r.dataIndex != null) pt.dataIndex = r.dataIndex;
+    pt.value = dy === 0 ? anchor.value : r.value;
+  };
+}
+const SNAP = (kind, maxIdx) => ({ performEventMoveForDrawing: snapHook(kind, maxIdx), performEventPressedMove: snapHook(kind, maxIdx) });
 // ── 선: 추세선 · 레이 · 확장선 · 정보선 · 추세 각도 · 화살표 선 ──
 const TREND_DEF = {
   segment: {}, rayLine: { extR: true }, straightLine: { extL: true, extR: true },
@@ -460,7 +482,7 @@ function trendFigs(name) {
     return figs;
   };
 }
-Object.keys(TREND_DEF).forEach(n => reg({ name: n, totalStep: 3, createPointFigures: trendFigs(n) }));
+Object.keys(TREND_DEF).forEach(n => reg({ name: n, totalStep: 3, createPointFigures: trendFigs(n), ...SNAP('angle') }));
 
 // ── 수평선 · 수평 레이 · 수직선 · 크로스 라인 (가격/시간 표시, 글자) ──
 const axisTag = (y, text, col) => [{ type: 'rect', ignoreEvent: true, attrs: { x: 0, y: y - 9, width: 200, height: 18 }, styles: { style: 'fill', color: col } },
@@ -524,10 +546,10 @@ reg({
     const slope = (c[1].y - c[0].y) / ((c[1].x - c[0].x) || 1e-9), dy = c[2].y - (c[0].y + slope * (c[2].x - c[0].x));
     return channelFigs(o, c[0], c[1], { x: c[0].x, y: c[0].y + dy }, { x: c[1].x, y: c[1].y + dy });
   },
-  performEventMoveForDrawing: () => {}
+  ...SNAP('angle', 1)
 });
 reg({
-  name: 'flatTopBottom', totalStep: 4,
+  name: 'flatTopBottom', totalStep: 4, ...SNAP('angle', 1),
   createPointFigures: ({ coordinates: c, overlay: o }) => {
     if (c.length < 2) return [];
     if (c.length < 3) return [ln(c[0], c[1])];
@@ -535,7 +557,7 @@ reg({
   }
 });
 reg({
-  name: 'disjointChannel', totalStep: 4,
+  name: 'disjointChannel', totalStep: 4, ...SNAP('angle', 1),
   createPointFigures: ({ coordinates: c, overlay: o }) => {
     if (c.length < 2) return [];
     if (c.length < 3) return [ln(c[0], c[1])];
@@ -578,7 +600,7 @@ function shapeText(o, x0, y0, x1, y1) {
   return [rtext(x, y, t, txtStyle(o), H, V === 'top' ? 'top' : V === 'bottom' ? 'bottom' : 'middle')];
 }
 reg({
-  name: 'rectBox', totalStep: 3,
+  name: 'rectBox', totalStep: 3, ...SNAP('square'),
   createPointFigures: ({ coordinates: c, overlay: o, bounding }) => {
     if (c.length < 2) return [];
     let x0 = Math.min(c[0].x, c[1].x), x1 = Math.max(c[0].x, c[1].x);
@@ -603,7 +625,7 @@ reg({
   }
 });
 reg({
-  name: 'ellipseShape', totalStep: 3,
+  name: 'ellipseShape', totalStep: 3, ...SNAP('square'),
   createPointFigures: ({ coordinates: c, overlay: o }) => {
     if (c.length < 2) return [];
     const x = (c[0].x + c[1].x) / 2, y = (c[0].y + c[1].y) / 2;
@@ -652,7 +674,7 @@ function fibLabel(F, v, priceText) {
 }
 const trendDash = (F, pts) => F.trend ? pts.slice(1).map((p, i) => ln(pts[i], p, { color: F.trendColor, size: 1, style: 'dashed', dashedValue: [4, 4] })) : [];
 reg({ // 피보나치 되돌림: 첫 점 = 1, 둘째 점 = 0
-  name: 'fibonacciLine', totalStep: 3,
+  name: 'fibonacciLine', totalStep: 3, ...SNAP('angle'),
   createPointFigures: ({ coordinates: c, overlay: o, chart, yAxis, bounding }) => {
     if (c.length < 2 || !yAxis) return [];
     const F = fibOf(o), [p0, p1] = o.points, a = F.reverse ? p0.value : p1.value, b = F.reverse ? p1.value : p0.value;
@@ -660,7 +682,7 @@ reg({ // 피보나치 되돌림: 첫 점 = 1, 둘째 점 = 0
   }
 });
 reg({ // 추세 기반 피보나치 확장: 1→2 움직임을 3번 점에서부터 투영
-  name: 'fibTrendExt', totalStep: 4,
+  name: 'fibTrendExt', totalStep: 4, ...SNAP('angle', 1),
   createPointFigures: ({ coordinates: c, overlay: o, chart, yAxis, bounding }) => {
     if (c.length < 2 || !yAxis) return [];
     const F = fibOf(o), figs = trendDash({ ...F, trend: true }, c);
@@ -672,7 +694,7 @@ reg({ // 추세 기반 피보나치 확장: 1→2 움직임을 3번 점에서부
   }
 });
 reg({ // 피보나치 채널: 1-2 기준선에 3번 점까지의 폭을 레벨별로 평행 복사
-  name: 'fibChannel', totalStep: 4,
+  name: 'fibChannel', totalStep: 4, ...SNAP('angle', 1),
   createPointFigures: ({ coordinates: c, overlay: o, chart, yAxis, bounding }) => {
     if (c.length < 2) return [];
     if (c.length < 3) return [ln(c[0], c[1])];
@@ -824,7 +846,7 @@ reg({
   }
 });
 reg({
-  name: 'priceNote', totalStep: 3,
+  name: 'priceNote', totalStep: 3, ...SNAP('angle'),
   createPointFigures: ({ coordinates: c, overlay: o, chart }) => {
     if (c.length < 2) return [];
     const col = colOf(o), t = fmtP(chart, o.points[0].value) + (OPT(o, 'text', '') ? '  ' + OPT(o, 'text', '') : '');

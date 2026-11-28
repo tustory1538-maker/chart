@@ -695,6 +695,9 @@ class Cell {
     this.el.addEventListener('mouseleave', () => { if (L.sync.crosshair) cells.forEach(o => o !== this && o.chart.executeAction('onCrosshairChange', null)); });
     this.cv.addEventListener('contextmenu', e => {
       e.preventDefault();
+      // 도구를 들고 있거나 그리는 중이면 우클릭 = 취소
+      const drawingNow = activeTool || cells.some(c => c.drawings().some(o => o.currentStep !== -1)) || this.chart.getOverlays({ groupId: 'measure' }).some(o => o.currentStep !== -1);
+      if (drawingNow) { cancelDrawing(); this.chart.removeOverlay({ groupId: 'measure' }); rcOverlay = null; toast('그리기 취소', 1000); return; }
       const ev = { clientX: e.clientX, clientY: e.clientY };
       setTimeout(() => {
         if (Date.now() - lastOvRC <= 300) { if (rcOverlay && rcOverlay.cell === this) openDrawMenu(this, rcOverlay.id, ev); rcOverlay = null; }
@@ -714,8 +717,8 @@ class Cell {
     this.cv.addEventListener('pointerdown', e => {
       const m = this.chart.getOverlays({ groupId: 'measure' });
       if (m.length && m.every(o => o.currentStep === -1)) { this.chart.removeOverlay({ groupId: 'measure' }); e.stopPropagation(); return; }
-      if (e.button === 0 && e.shiftKey && !activeTool && !picking && !m.length) {
-        this.chart.createOverlay({ name: 'tvMeasure', groupId: 'measure', mode: MAGNET[L.magnet] });
+      if (e.button === 0 && e.shiftKey && !activeTool && !picking && !m.length && !this.hoverOv) {
+        this.chart.createOverlay({ name: 'tvMeasure', groupId: 'measure', mode: MAGNET[effMagnet()] });
       }
     }, true);
     const self = this;
@@ -889,7 +892,7 @@ class Cell {
     let st = extra.st ? normSt(extra.st) : (NO_STYLE.includes(name) ? { o: { ...(LS.get('toolStyle:' + name, {}).o || {}) } } : toolStyle(name));
     if (NO_STYLE.includes(name) && st) { st = { o: st.o || {}, ...(st.vis ? { vis: st.vis } : {}) }; }
     return this.chart.createOverlay({
-      name, mode: MAGNET[L.magnet], visible: !drawHidden && visOK(st, this.st.tf), lock: !!L.lockAll, ...this.drawEvents(),
+      name, mode: MAGNET[effMagnet()], visible: !drawHidden && visOK(st, this.st.tf), lock: !!L.lockAll, ...this.drawEvents(),
       ...(st && st.color ? { styles: styleFor(st) } : {}), extendData: { st, uid: extra.uid || drawUid() }, ...extra.opts
     });
   }
@@ -1519,15 +1522,29 @@ left.addEventListener('click', e => {
     if (confirm(`${c.st.symbol} 작도를 모두 지울까요?`)) { c.chart.removeOverlay({ groupId: DRAW_GROUP }); }
   }
 });
+// Ctrl을 누르고 있는 동안: 자석이 꺼져 있으면 강하게 켜고, 켜져 있으면 끔 (트뷰와 같음)
+let ctrlMag = false;
+const effMagnet = () => ctrlMag ? (L.magnet === 'off' ? 'strong' : 'off') : L.magnet;
 function applyMagnetUI() {
   const b = $('#btnMagnet'); if (!b) return;
-  b.classList.toggle('on', L.magnet !== 'off');
-  b.querySelector('.lv').textContent = { off: '', weak: '약', strong: '강' }[L.magnet];
+  const m = effMagnet();
+  b.classList.toggle('on', m !== 'off');
+  b.querySelector('.lv').textContent = { off: '', weak: '약', strong: '강' }[m];
 }
 function applyMagnet() {
   applyMagnetUI();
-  cells.forEach(c => c.drawings().forEach(o => c.chart.overrideOverlay({ id: o.id, mode: MAGNET[L.magnet] })));
+  const mode = MAGNET[effMagnet()];
+  cells.forEach(c => [...c.drawings(), ...c.chart.getOverlays({ groupId: 'measure' })].forEach(o => c.chart.overrideOverlay({ id: o.id, mode })));
 }
+function setCtrlMag(v) { if (ctrlMag === v || !L) return; ctrlMag = v; applyMagnet(); }
+window.addEventListener('keydown', e => { if (e.key === 'Control' && !e.repeat) setCtrlMag(true); }, true);
+window.addEventListener('keyup', e => { if (e.key === 'Control') setCtrlMag(false); }, true);
+window.addEventListener('blur', () => { setCtrlMag(false); TOOL_CTX.shift = false; });
+// 그리는 중 Shift: 선은 0·45·90도로, 사각형·타원은 정사각형·원으로 고정 (tools.js가 이 값을 봄)
+const TOOL_CTX = window.TOOL_CTX = { shift: false, chart: () => activeCell() && activeCell().chart };
+window.addEventListener('keydown', e => { if (e.key === 'Shift') TOOL_CTX.shift = true; }, true);
+window.addEventListener('keyup', e => { if (e.key === 'Shift') TOOL_CTX.shift = false; }, true);
+window.addEventListener('pointermove', e => { TOOL_CTX.shift = e.shiftKey; if (ctrlMag !== (e.ctrlKey || e.metaKey) && !(e.ctrlKey || e.metaKey)) setCtrlMag(false); }, true);
 function applyLockUI() { const b = $('#btnLock'); if (b) b.classList.toggle('on', !!L.lockAll); }
 function applyLock() {
   applyLockUI(); if (L.lockAll) hideDrawBar();
