@@ -1039,7 +1039,7 @@ const NAMES = {
   rectBox: '사각형', brush: '펜'
 };
 const HINTS = {
-  longPosition: '진입 → 목표 → 손절 순서로 클릭', shortPosition: '진입 → 목표 → 손절 순서로 클릭',
+  longPosition: '진입할 가격을 클릭 (목표·손절은 끌어서 조절)', shortPosition: '진입할 가격을 클릭 (목표·손절은 끌어서 조절)',
   parallelChannel: '두 점으로 선을 긋고, 세 번째 점으로 폭 지정', flatTopBottom: '두 점으로 선, 세 번째 점으로 평탄선 높이',
   disjointChannel: '두 점으로 선, 세 번째 점으로 반대쪽 시작', regressionTrend: '시작 봉과 끝 봉을 클릭',
   xabcd: 'X → A → B → C → D 순서로 5번 클릭', cypher: 'X → A → B → C → D 순서로 5번 클릭', abcd: 'A → B → C → D 4번 클릭',

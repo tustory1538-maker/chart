@@ -706,6 +706,14 @@ class Cell {
         else if (!R.on) openCtxMenu(this, ev);
       }, 30);
     });
+    // 롱/숏 한 번 클릭 배치 (끌면 그냥 차트 이동)
+    let posDown = null;
+    this.cv.addEventListener('pointerdown', e => { if (pendingPos && e.button === 0) posDown = { x: e.clientX, y: e.clientY }; }, true);
+    this.cv.addEventListener('pointerup', e => {
+      if (!pendingPos || !posDown) return;
+      const moved = Math.hypot(e.clientX - posDown.x, e.clientY - posDown.y); posDown = null;
+      if (moved < 8) placePosition(this, e.clientX, e.clientY);
+    }, true);
     // 커서: 작도 몸통 위 = 이동(✥), 점 위 = 늘리기(↕ ↔ ⤡)
     let pressing = false;
     const setCur = cls => { if (this.curCls === cls) return; this.el.classList.remove('cur-move', 'cur-ns', 'cur-ew', 'cur-nwse'); if (cls) this.el.classList.add(cls); this.curCls = cls; };
@@ -1505,7 +1513,25 @@ function setActiveTool(name) {
   const cur = left.querySelector('#btnCursor'); if (cur) cur.classList.toggle('on', !name);
   if (typeof drawHint === 'function') drawHint(name);
 }
-function cancelDrawing() { cells.forEach(c => c.cancelDrawing()); setActiveTool(null); }
+function cancelDrawing() { pendingPos = null; cells.forEach(c => c.cancelDrawing()); setActiveTool(null); }
+// 롱/숏 포지션은 트뷰처럼 클릭 한 번에 진입·목표·손절이 다 있는 상태로 생성 (화면에 보이는 가격 범위에 맞춰 크기 결정)
+const ONE_CLICK = ['longPosition', 'shortPosition'];
+let pendingPos = null;
+function placePosition(cell, clientX, clientY) {
+  const name = pendingPos; pendingPos = null;
+  const r = cell.cv.getBoundingClientRect(), ch = cell.chart;
+  const pt = ch.convertFromPixel([{ x: clientX - r.left, y: clientY - r.top }], { paneId: 'candle_pane' })[0];
+  const list = ch.getDataList(); if (!pt || pt.value == null || !list.length) { setActiveTool(null); return; }
+  const vr = ch.getVisibleRange(), from = Math.max(0, Math.floor(vr.from)), to = Math.min(list.length, Math.ceil(vr.to));
+  let hi = -Infinity, lo = Infinity; for (let i = from; i < to; i++) { hi = Math.max(hi, list[i].high); lo = Math.min(lo, list[i].low); }
+  const span = isFinite(hi - lo) && hi > lo ? hi - lo : Math.abs(pt.value) * 0.02;
+  const ms = cell.ms, idx = Math.round(pt.dataIndex ?? (list.length - 1));
+  const ts = pt.timestamp ?? (list[Math.min(idx, list.length - 1)].timestamp + (idx - list.length + 1) * ms);
+  const bars = Math.max(8, Math.round((to - from) / 5)), entry = pt.value, sl = span * 0.1, tp = span * 0.2, d = name === 'longPosition' ? 1 : -1;
+  const id = cell.createDrawing(name, { opts: { points: [{ timestamp: ts, value: entry }, { timestamp: ts + bars * ms, value: entry + d * tp }, { timestamp: ts, value: entry - d * sl }], onDrawEnd: null } });
+  cell.saveDrawings(); setActiveTool(null);
+  const o = ch.getOverlays({ id })[0]; if (o) showDrawBar(cell, o);
+}
 function startTool(name) {
   if (activeTool === name) { cancelDrawing(); return; }
   cancelDrawing();
@@ -1514,7 +1540,8 @@ function startTool(name) {
   hideDrawBar();
   const g = TK.GROUPS.find(g => g.tools.includes(name));
   if (g && groupCur[g.id] !== name) { groupCur[g.id] = name; LS.set('groupCur', groupCur); renderLeft(); }
-  activeCell().createDrawing(name);
+  if (ONE_CLICK.includes(name)) pendingPos = name; // 롱/숏: 클릭 한 번이면 완성
+  else activeCell().createDrawing(name);
   setActiveTool(name);
   if (TK.HINTS[name]) toast(TK.HINTS[name], 3000);
 }
