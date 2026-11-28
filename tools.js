@@ -44,6 +44,31 @@ const isHigh = (c, i) => {
 };
 const ptLabel = (c, i, text, col) => { const hi = isHigh(c, i); return lbl(c[i].x, c[i].y + (hi ? -6 : 6), text, col, hi ? 'bottom' : 'top'); };
 
+
+// ── 선 클릭 판정 넓히기 (그려지는 두께는 그대로, 잡히는 범위만): 마우스 6px · 터치 12px ──
+const HIT = () => (matchMedia('(pointer: coarse)').matches ? 12 : 6);
+(() => {
+  const OrigLine = klinecharts.getFigureClass('line'), OrigCircle = klinecharts.getFigureClass('circle');
+  const segDist = (p, a, b) => {
+    const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+    let t = L2 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2 : 0; t = Math.max(0, Math.min(1, t));
+    return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+  };
+  if (OrigLine) klinecharts.registerFigure({
+    name: 'line',
+    checkEventOn: (p, attrs, styles) => {
+      const tol = HIT() + ((styles && styles.size) || 1) / 2;
+      return [].concat(attrs).some(a => { const c = a.coordinates || []; for (let i = 1; i < c.length; i++) if (segDist(p, c[i - 1], c[i]) <= tol) return true; return false; });
+    },
+    draw: (ctx, attrs, styles) => new OrigLine({ attrs, styles }).draw(ctx)
+  });
+  if (OrigCircle) klinecharts.registerFigure({
+    name: 'circle',
+    checkEventOn: (p, attrs) => [].concat(attrs).some(a => Math.hypot(p.x - a.x, p.y - a.y) <= a.r + HIT() / 2),
+    draw: (ctx, attrs, styles) => new OrigCircle({ attrs, styles }).draw(ctx)
+  });
+})();
+
 const reg = t => registerOverlay(Object.assign({ needDefaultPointFigure: true, needDefaultXAxisFigure: true, needDefaultYAxisFigure: true }, t));
 
 // ═════ 공통: 도구 옵션 · 회전 글자 · 정보 상자 ═════
