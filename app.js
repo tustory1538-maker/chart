@@ -64,6 +64,25 @@ function migrateSettings(s) {
 const DEF_LAYOUT = { v: 3, grid: '1', active: 0, cells: [], settings: DEF_SETTINGS, magnet: 'off', wlOpen: true, sync: { symbol: false, tf: false, crosshair: true } };
 const SWATCHES = ['#2962ff', '#f23645', '#089981', '#ff9800', '#f7c948', '#9c27b0', '#00bcd4', '#ffffff', '#787b86'];
 
+// ───────── 업비트 정리: 업비트는 더 이상 안 씀 → 저장된 업비트 종목은 빼고, 업비트를 보던 칸은 BTCUSDT로 ─────────
+(() => {
+  const isUp = w => w && w.market === 'upbit';
+  try {
+    const wl = LS.get('watchlist', null); if (Array.isArray(wl) && wl.some(isUp)) LS.set('watchlist', wl.filter(w => !isUp(w)));
+    const wls = LS.get('watchlists', null);
+    if (Array.isArray(wls) && wls.some(l => (l.items || []).some(isUp))) LS.set('watchlists', wls.map(l => ({ ...l, items: (l.items || []).filter(w => !isUp(w)) })));
+    const al = LS.get('alerts', null); if (Array.isArray(al) && al.some(isUp)) LS.set('alerts', al.filter(a => !isUp(a)));
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i); if (!/^layout:/.test(k)) continue;
+      const d = LS.get(k, null); if (!d) continue;
+      let changed = false;
+      const fix = c => { if (c && c.market === 'upbit') { c.market = 'futures'; c.symbol = 'BTCUSDT'; changed = true; } };
+      (d.cells || []).forEach(fix); if (d.state) fix(d.state);
+      if (changed) LS.set(k, d);
+    }
+  } catch {}
+})();
+
 // ───────── 레이아웃 저장 구조 ─────────
 const newId = () => 'L' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 let layouts = LS.get('layouts', null);
