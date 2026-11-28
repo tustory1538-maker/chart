@@ -695,15 +695,39 @@ class Cell {
     this.el.addEventListener('mouseleave', () => { if (L.sync.crosshair) cells.forEach(o => o !== this && o.chart.executeAction('onCrosshairChange', null)); });
     this.cv.addEventListener('contextmenu', e => {
       e.preventDefault();
+      if (Date.now() - (this.noCtx || 0) < 600) return; // 방금 우클릭으로 측정을 지움
       // 도구를 들고 있거나 그리는 중이면 우클릭 = 취소
       const drawingNow = activeTool || cells.some(c => c.drawings().some(o => o.currentStep !== -1)) || this.chart.getOverlays({ groupId: 'measure' }).some(o => o.currentStep !== -1);
       if (drawingNow) { cancelDrawing(); this.chart.removeOverlay({ groupId: 'measure' }); rcOverlay = null; toast('그리기 취소', 1000); return; }
+      if (this.chart.getOverlays({ groupId: 'measure' }).length) { this.chart.removeOverlay({ groupId: 'measure' }); rcOverlay = null; return; } // 측정 지우기
       const ev = { clientX: e.clientX, clientY: e.clientY };
       setTimeout(() => {
         if (Date.now() - lastOvRC <= 300) { if (rcOverlay && rcOverlay.cell === this) openDrawMenu(this, rcOverlay.id, ev); rcOverlay = null; }
         else if (!R.on) openCtxMenu(this, ev);
       }, 30);
     });
+    // 커서: 작도 몸통 위 = 이동(✥), 점 위 = 늘리기(↕ ↔ ⤡)
+    let pressing = false;
+    const setCur = cls => { if (this.curCls === cls) return; this.el.classList.remove('cur-move', 'cur-ns', 'cur-ew', 'cur-nwse'); if (cls) this.el.classList.add(cls); this.curCls = cls; };
+    this.cv.addEventListener('pointermove', ev => setTimeout(() => this.updCursor && this.updCursor(ev), 0));
+    this.updCursor = e => {
+      if (pressing || e.pointerType === 'touch') return;
+      const id = this.hoverOv || (sel && sel.cell === this ? sel.id : null);
+      const o = id && this.chart.getOverlays({ id })[0];
+      if (!o || o.lock || o.currentStep !== -1 || activeTool) return setCur(this.hoverOv && o && !o.lock && !activeTool ? 'cur-move' : null);
+      const r = this.cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+      let near = -1;
+      o.points.forEach((p, i) => {
+        const q = this.chart.convertToPixel(p.timestamp != null ? { timestamp: p.timestamp, value: p.value } : { dataIndex: p.dataIndex, value: p.value }, { paneId: 'candle_pane' });
+        if (q && q.x != null && Math.hypot(q.x - mx, q.y - my) <= 9) near = i;
+      });
+      if (near < 0) return setCur(this.hoverOv ? 'cur-move' : null);
+      const ns = ['horizontalStraightLine', 'horizontalRayLine'].includes(o.name) || (/Position$/.test(o.name) && near > 0);
+      setCur(ns ? 'cur-ns' : o.name === 'verticalStraightLine' ? 'cur-ew' : 'cur-nwse');
+    };
+    this.cv.addEventListener('pointerdown', () => { if (this.curCls) pressing = true; });
+    window.addEventListener('pointerup', () => { pressing = false; });
+    this.cv.addEventListener('pointerleave', () => { if (!pressing) setCur(null); });
     // 마우스 휠 클릭: 커서 아래 작도 삭제
     this.cv.addEventListener('mousedown', e => {
       if (e.button !== 1) return;
@@ -716,6 +740,16 @@ class Cell {
     // Shift+클릭: 바로 측정 (다시 클릭하면 사라짐)
     this.cv.addEventListener('pointerdown', e => {
       const m = this.chart.getOverlays({ groupId: 'measure' });
+      // 우클릭: 측정(그리는 중이든 다 그렸든) 지우기 / 도구 들고 있거나 그리는 중이면 취소
+      if (e.button === 2) {
+        const drawingNow = activeTool || cells.some(c => c.drawings().some(o => o.currentStep !== -1));
+        if (m.length || drawingNow) {
+          e.stopPropagation(); this.noCtx = Date.now();
+          this.chart.removeOverlay({ groupId: 'measure' });
+          if (drawingNow) { cancelDrawing(); toast('그리기 취소', 1000); }
+        }
+        return;
+      }
       if (m.length && m.every(o => o.currentStep === -1)) { this.chart.removeOverlay({ groupId: 'measure' }); e.stopPropagation(); return; }
       if (e.button === 0 && e.shiftKey && !activeTool && !picking && !m.length && !this.hoverOv) {
         this.chart.createOverlay({ name: 'tvMeasure', groupId: 'measure', mode: MAGNET[effMagnet()] });
