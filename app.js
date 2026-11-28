@@ -634,7 +634,7 @@ const isHA = () => L && L.settings.chartType === 'heikin_ashi';
 
 // ───────── 작도 되돌리기 (Ctrl+Z / Ctrl+Y) ─────────
 const drawUid = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-let lastOvRC = 0;
+let lastOvRC = 0, rcOverlay = null;
 const undoStack = [], redoStack = [];
 function pushUndo(key, before, after) {
   const top = undoStack[undoStack.length - 1], now = Date.now();
@@ -693,8 +693,26 @@ class Cell {
     this.cv.addEventListener('contextmenu', e => {
       e.preventDefault();
       const ev = { clientX: e.clientX, clientY: e.clientY };
-      setTimeout(() => { if (Date.now() - lastOvRC > 300 && !R.on) openCtxMenu(this, ev); }, 30);
+      setTimeout(() => {
+        if (Date.now() - lastOvRC <= 300) { if (rcOverlay && rcOverlay.cell === this) openDrawMenu(this, rcOverlay.id, ev); rcOverlay = null; }
+        else if (!R.on) openCtxMenu(this, ev);
+      }, 30);
     });
+    // 마우스 휠 클릭: 커서 아래 작도 삭제
+    this.cv.addEventListener('mousedown', e => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      const o = this.hoverOv && this.chart.getOverlays({ id: this.hoverOv })[0];
+      if (o && o.groupId === DRAW_GROUP && !o.lock) { this.chart.removeOverlay({ id: o.id }); this.hoverOv = null; }
+    }, true);
+    // Shift+클릭: 바로 측정 (다시 클릭하면 사라짐)
+    this.cv.addEventListener('pointerdown', e => {
+      const m = this.chart.getOverlays({ groupId: 'measure' });
+      if (m.length && m.every(o => o.currentStep === -1)) { this.chart.removeOverlay({ groupId: 'measure' }); e.stopPropagation(); return; }
+      if (e.button === 0 && e.shiftKey && !activeTool && !picking && !m.length) {
+        this.chart.createOverlay({ name: 'tvMeasure', groupId: 'measure', mode: MAGNET[L.magnet] });
+      }
+    }, true);
     const self = this;
     this.liveLoader = {
       async getBars({ type, timestamp, symbol, period, callback }) {
@@ -853,7 +871,11 @@ class Cell {
       onDrawEnd: e => { const id = e.overlay.id; setTimeout(() => { this.saveDrawings(); setActiveTool(null); const o = this.chart.getOverlays({ id })[0]; if (o) showDrawBar(this, o); }, 0); },
       onPressedMoveEnd: () => setTimeout(() => this.saveDrawings(), 0),
       onRemoved: e => { if (sel && sel.id === e.overlay.id) hideDrawBar(); if (!this.suppress) setTimeout(() => this.saveDrawings(), 0); },
-      onRightClick: e => { lastOvRC = Date.now(); this.chart.removeOverlay({ id: e.overlay.id }); },
+      // 트뷰처럼: 우클릭 = 작도 메뉴, 더블클릭 = 설정 창, 마우스 휠 클릭 = 삭제
+      onRightClick: e => { e.preventDefault && e.preventDefault(); lastOvRC = Date.now(); rcOverlay = { cell: this, id: e.overlay.id }; },
+      onDoubleClick: e => { if (e.overlay.currentStep !== -1) return; showDrawBar(this, e.overlay); openDrawSettings(); },
+      onMouseEnter: e => { this.hoverOv = e.overlay.id; },
+      onMouseLeave: e => { if (this.hoverOv === e.overlay.id) this.hoverOv = null; },
       onSelected: e => { if (e.overlay.currentStep === -1) showDrawBar(this, e.overlay); else sel = { cell: this, id: e.overlay.id }; },
       onDeselected: e => { if (sel && (!e.overlay || e.overlay.id === sel.id)) hideDrawBar(); }
     };
@@ -868,7 +890,7 @@ class Cell {
   drawings() { return this.chart.getOverlays({ groupId: DRAW_GROUP }); }
   saveDrawings() {
     const list = this.drawings().filter(o => DRAW_NAMES.includes(o.name) && o.currentStep === -1)
-      .map(o => ({ name: o.name, points: o.points.map(p => ({ timestamp: p.timestamp, value: p.value })), st: o.extendData?.st || null, uid: o.extendData?.uid }));
+      .map(o => ({ name: o.name, points: o.points.map(p => ({ timestamp: p.timestamp, value: p.value })), st: o.extendData?.st || null, uid: o.extendData?.uid, ...(o.lock && !L.lockAll ? { lock: true } : {}) }));
     const key = this.drawKey(), before = localStorage.getItem(key), after = JSON.stringify(list);
     if (before !== after) pushUndo(key, before, after);
     LS.set(key, list);
@@ -879,7 +901,7 @@ class Cell {
   restoreDrawings() {
     if (sel && sel.cell === this) hideDrawBar();
     this.removeDrawings();
-    for (const d of LS.get(this.drawKey(), [])) this.createDrawing(d.name, { st: d.st, uid: d.uid, opts: { points: d.points, onDrawEnd: null } });
+    for (const d of LS.get(this.drawKey(), [])) this.createDrawing(d.name, { st: d.st, uid: d.uid, opts: { points: d.points, onDrawEnd: null, lock: !!(d.lock || L.lockAll) } });
   }
   // 이 종목에 걸린 가격 알림을 차트에 점선으로 (끌어서 가격 수정)
   renderAlertMarks() {
@@ -1548,6 +1570,98 @@ $('#dbClone').addEventListener('click', () => {
 });
 function deleteSelected() { if (sel) sel.cell.chart.removeOverlay({ id: sel.id }); hideDrawBar(); }
 $('#dbDel').addEventListener('click', deleteSelected);
+
+// ───────── 작도 우클릭 메뉴 · 설정 창 (트뷰처럼) ─────────
+function openDrawMenu(cell, id, ev) {
+  const o = cell.chart.getOverlays({ id })[0]; if (!o) return;
+  showDrawBar(cell, o);
+  const canAlert = DRAW_LINE.includes(o.name) || DRAW_CH.includes(o.name);
+  const m = $('#ctxMenu');
+  m.innerHTML = `<div class="t">${esc(TK.NAMES[o.name] || o.name)}</div>
+    ${o.extendData?.st ? '<div class="row" data-dm="settings">⚙ 설정… <span class="m">더블클릭</span></div>' : ''}
+    <div class="row" data-dm="clone">⧉ 복제</div>
+    <div class="row" data-dm="copy">📋 복사 <span class="m">Ctrl+C</span></div>
+    <div class="row" data-dm="lock">${o.lock ? '🔓 잠금 풀기' : '🔒 잠그기'}</div>
+    ${canAlert ? '<div class="row" data-dm="alert">⏰ 알림 추가</div>' : ''}
+    <div class="hr"></div><div class="row" data-dm="del" style="color:var(--down)">🗑 삭제 <span class="m">Del · 휠 클릭</span></div>`;
+  m.classList.add('show');
+  m.style.left = Math.min(ev.clientX, innerWidth - m.offsetWidth - 6) + 'px';
+  m.style.top = Math.min(ev.clientY, innerHeight - m.offsetHeight - 6) + 'px';
+}
+$('#ctxMenu').addEventListener('click', e => {
+  const r = e.target.closest('[data-dm]'); if (!r) return;
+  e.stopPropagation(); closeMenus();
+  const o = selOverlay(); if (!o) return;
+  const act = r.dataset.dm, cell = sel.cell;
+  if (act === 'settings') openDrawSettings();
+  else if (act === 'clone') $('#dbClone').click();
+  else if (act === 'copy') { drawClip = { name: o.name, st: o.extendData?.st, points: o.points.map(p => ({ timestamp: p.timestamp, value: p.value })) }; toast('작도 복사됨 (Ctrl+V로 붙여넣기)'); }
+  else if (act === 'lock') { cell.chart.overrideOverlay({ id: o.id, lock: !o.lock }); cell.saveDrawings(); toast(o.lock ? '잠금 풀었어요' : '잠갔어요 (드래그로 안 움직여요)'); }
+  else if (act === 'alert') alertSelectedDrawing();
+  else if (act === 'del') deleteSelected();
+}, true);
+
+// 설정 창: 일반 도구는 색·두께·선·채우기, 피보나치는 트뷰와 같은 레벨 표 + 옵션
+let dsOrig = null;
+function openDrawSettings() {
+  const o = selOverlay(); if (!o || !o.extendData?.st) return toast('이 도구는 설정할 게 없어요');
+  dsOrig = JSON.stringify(o.extendData.st);
+  renderDrawSettings();
+  $('#dsModal').classList.add('show');
+}
+function curFib(st) { const f = st.fib || {}; return { ...TK.FIB_DEF, ...f, levels: (f.levels || TK.FIB_DEF.levels).map(l => ({ ...l })) }; }
+function renderDrawSettings() {
+  const o = selOverlay(); if (!o) return;
+  const st = normSt(o.extendData.st), isFib = o.name === 'fibonacciLine';
+  const sel2 = (id, cur, opts) => `<select data-k="${id}">${opts.map(([v, t]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const ck = (id, on, t) => `<label class="ck"><input type="checkbox" data-k="${id}" ${on ? 'checked' : ''}> ${t}</label>`;
+  const SIZES = [[1, '1px'], [2, '2px'], [3, '3px'], [4, '4px']], LINES = [['solid', '━ 실선'], ['dashed', '╍ 파선'], ['dotted', '┈ 점선']];
+  $('#dsTitle').textContent = (TK.NAMES[o.name] || o.name) + ' 설정';
+  let h = '';
+  if (!isFib) {
+    h += `<div class="dr"><span>색</span><input type="color" data-k="color" value="${st.color.slice(0, 7)}"></div>
+      <div class="dr"><span>두께</span>${sel2('size', st.size, SIZES)}</div>
+      <div class="dr"><span>선 모양</span>${sel2('line', st.line, LINES)}</div>
+      ${TK.FILLABLE.includes(o.name) ? `<div class="dr"><span>배경 진하기</span><input type="range" data-k="fill" min="0" max="0.6" step="0.02" value="${st.fill}"></div>` : ''}`;
+  } else {
+    const F = curFib(st);
+    h += `<div class="dr">${ck('f.trend', F.trend, '추세선')}<input type="color" data-k="f.trendColor" value="${F.trendColor}"></div>
+      <div class="dr"><span>레벨 선</span><span>${sel2('f.lineSize', F.lineSize, SIZES)} ${sel2('f.lineStyle', F.lineStyle, LINES)}</span></div>
+      <div class="fibgrid">${F.levels.map((l, i) => `<div class="fl"><input type="checkbox" data-lv="${i}" data-f="on" ${l.on ? 'checked' : ''}><input type="number" step="any" data-lv="${i}" data-f="v" value="${l.v}"><input type="color" data-lv="${i}" data-f="c" value="${l.c}"></div>`).join('')}</div>
+      <div class="dr"><span>모든 레벨 한 색으로</span><span>${ck('f.one', !!F.oneColor, '')}<input type="color" data-k="f.oneColor" value="${F.oneColor || '#2962ff'}"></span></div>
+      <div class="dr">${ck('f.extL', F.extL, '왼쪽으로 연장')}${ck('f.extR', F.extR, '오른쪽으로 연장')}</div>
+      <div class="dr">${ck('f.bg', F.bg, '배경')}<input type="range" data-k="f.bgA" min="0" max="0.5" step="0.01" value="${F.bgA}"></div>
+      <div class="dr">${ck('f.reverse', F.reverse, '뒤집기')}${ck('f.prices', F.prices, '가격')}${ck('f.showLevels', F.showLevels, '레벨')}${ck('f.pct', F.pct, '% 로 표시')}</div>
+      <div class="dr"><span>라벨 위치</span><span>${sel2('f.labelH', F.labelH, [['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']])} ${sel2('f.labelV', F.labelV, [['top', '위'], ['middle', '가운데'], ['bottom', '아래']])}</span></div>
+      <div class="dr"><span>글자 크기</span>${sel2('f.font', F.font, [[10, '10'], [11, '11'], [12, '12'], [14, '14'], [16, '16'], [20, '20']])}</div>`;
+  }
+  $('#dsBody').innerHTML = h;
+}
+function dsApply(e) {
+  const t = e.target, o = selOverlay(); if (!o) return;
+  const st = normSt(o.extendData.st);
+  if (t.dataset.lv != null) {
+    const F = curFib(st), l = F.levels[+t.dataset.lv], f = t.dataset.f;
+    l[f] = f === 'on' ? t.checked : f === 'v' ? (t.value === '' ? '' : +t.value) : t.value;
+    return editSelected({ fib: F });
+  }
+  const k = t.dataset.k; if (!k) return;
+  const val = t.type === 'checkbox' ? t.checked : t.type === 'range' || t.type === 'number' || /size|font/i.test(k) ? +t.value : t.value;
+  if (k.startsWith('f.')) {
+    const F = curFib(st), kk = k.slice(2);
+    if (kk === 'one') F.oneColor = val ? ($('#dsBody [data-k="f.oneColor"]').value) : '';
+    else if (kk === 'oneColor') { if (!F.oneColor && e.type === 'input') return; F.oneColor = val; }
+    else F[kk] = val;
+    editSelected({ fib: F });
+  } else editSelected({ [k]: val });
+}
+$('#dsBody').addEventListener('change', dsApply);
+$('#dsBody').addEventListener('input', e => { if (e.target.type === 'color' || e.target.type === 'range') dsApply(e); });
+$('#dsReset').onclick = () => { const o = selOverlay(); if (!o) return; editSelected(o.name === 'fibonacciLine' ? { fib: clone(TK.FIB_DEF) } : { ...TK.DEFAULT_STYLE, ...(TK.TOOL_DEFAULTS[o.name] || {}) }); renderDrawSettings(); };
+$('#dsCancel').onclick = () => { const o = selOverlay(); if (o && dsOrig) { const st = JSON.parse(dsOrig); sel.cell.chart.overrideOverlay({ id: o.id, styles: styleFor(st), extendData: { ...o.extendData, st } }); LS.set('toolStyle:' + o.name, st); sel.cell.saveDrawings(); } $('#dsModal').classList.remove('show'); };
+$('#dsOk').onclick = $('#dsClose').onclick = () => $('#dsModal').classList.remove('show');
+$('#dsModal').addEventListener('click', e => { if (e.target.id === 'dsModal') $('#dsModal').classList.remove('show'); });
+$('#dbSet').addEventListener('click', openDrawSettings);
 
 // ───────── 단축키 (트레이딩뷰와 같게) ─────────
 const ALT_KEYS = { KeyT: 'segment', KeyH: 'horizontalStraightLine', KeyJ: 'horizontalRayLine', KeyV: 'verticalStraightLine', KeyC: 'crossLine', KeyF: 'fibonacciLine' };

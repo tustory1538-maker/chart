@@ -232,7 +232,86 @@ function rangeTool(name, kind) {
 }
 rangeTool('priceRange', 'price');
 rangeTool('dateRange', 'date');
-rangeTool('datePriceRange', 'both');
+
+// ═════ 측정 (트뷰의 Shift+클릭 / 날짜·가격 범위와 같은 모양) ═════
+// 오르면 파랑, 내리면 빨강 상자 + 가운데 화살표 + 정보 상자 (가격 변화·%·틱 / 봉 수·시간 / 거래량)
+const textW = t => [...t].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 11.5 : 6.7), 0);
+const fmtVol = v => v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(2) + 'K' : v.toFixed(2);
+function measureFigs({ coordinates: c, overlay: o, chart, xAxis, bounding }) {
+  if (c.length < 2) return [];
+  const [p0, p1] = o.points, up = (p1.value ?? 0) >= (p0.value ?? 0), col = up ? '#2962FF' : '#F23645';
+  const x0 = Math.min(c[0].x, c[1].x), x1 = Math.max(c[0].x, c[1].x), y0 = Math.min(c[0].y, c[1].y), y1 = Math.max(c[0].y, c[1].y);
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  const figs = [
+    { type: 'polygon', attrs: { coordinates: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] }, styles: { style: 'fill', color: hexA(col, 0.2) } },
+    ln({ x: mx, y: c[0].y }, { x: mx, y: c[1].y }, { color: col, size: 1 }), arrowHead({ x: mx, y: c[0].y }, { x: mx, y: c[1].y }, col, 7),
+    ln({ x: c[0].x, y: my }, { x: c[1].x, y: my }, { color: col, size: 1 }), arrowHead({ x: c[0].x, y: my }, { x: c[1].x, y: my }, col, 7)
+  ];
+  const pp = precisionOf(chart), diff = p1.value - p0.value, ticks = Math.round(diff * Math.pow(10, pp));
+  const i0 = Math.round(idxAt(xAxis, c[0])), i1 = Math.round(idxAt(xAxis, c[1]));
+  const list = chart.getDataList(); let vol = 0;
+  for (let i = Math.max(0, Math.min(i0, i1)); i <= Math.min(list.length - 1, Math.max(i0, i1)); i++) vol += list[i].volume || 0;
+  const lines = [
+    `${sgn(diff, pp)} (${sgn(pct(p0.value, p1.value))}%) ${ticks > 0 ? '+' : ''}${ticks.toLocaleString('en-US')}`,
+    `${i1 - i0}봉, ${span((p1.timestamp || 0) - (p0.timestamp || 0))}`,
+    `거래량 ${fmtVol(vol)}`
+  ];
+  const w = Math.max(...lines.map(textW)) + 16, h = lines.length * 17 + 8;
+  let bx = Math.min(Math.max(4, mx - w / 2), bounding.width - w - 4), by = up ? y0 - h - 8 : y1 + 8;
+  if (by < 2) by = y1 + 8; if (by + h > bounding.height - 2) by = Math.max(2, y0 - h - 8);
+  figs.push({ type: 'rect', ignoreEvent: true, attrs: { x: bx, y: by, width: w, height: h }, styles: { style: 'fill', color: col, borderRadius: 4 } });
+  lines.forEach((t, i) => figs.push({ type: 'text', ignoreEvent: true, attrs: { x: bx + w / 2, y: by + 4 + i * 17, text: t, align: 'center', baseline: 'top' },
+    styles: { color: '#ffffff', size: 12, backgroundColor: 'transparent', borderSize: 0, paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }));
+  return figs;
+}
+reg({ name: 'datePriceRange', totalStep: 3, createPointFigures: measureFigs });
+registerOverlay({ name: 'tvMeasure', totalStep: 3, needDefaultPointFigure: false, needDefaultXAxisFigure: true, needDefaultYAxisFigure: true, createPointFigures: measureFigs });
+
+// ═════ 피보나치 되돌림 (트뷰 기본값·설정 그대로) ═════
+// 첫 점 = 1, 둘째 점 = 0. 레벨마다 켜기/값/색, 배경, 가격·레벨 표시, 라벨 위치, 좌우 연장, 뒤집기
+const FIB_LEVELS = [
+  [0, '#787B86', 1], [0.236, '#F23645', 1], [0.382, '#FF9800', 1], [0.5, '#4CAF50', 1], [0.618, '#089981', 1], [0.786, '#00BCD4', 1],
+  [1, '#787B86', 1], [1.618, '#2962FF', 1], [2.618, '#F23645', 1], [3.618, '#9C27B0', 1], [4.236, '#E91E63', 1],
+  [0.65, '#089981', 0], [1.272, '#FF9800', 0], [1.414, '#F23645', 0], [2, '#089981', 0], [2.272, '#FF9800', 0], [2.414, '#4CAF50', 0],
+  [3, '#00BCD4', 0], [3.272, '#787B86', 0], [3.414, '#2962FF', 0], [4, '#F23645', 0], [4.272, '#9C27B0', 0], [4.618, '#FF9800', 0], [4.764, '#089981', 0]
+].map(([v, c, on]) => ({ v, c, on: !!on }));
+const FIB_DEF = {
+  levels: FIB_LEVELS, trend: true, trendColor: '#787B86', lineSize: 1, lineStyle: 'solid',
+  extL: false, extR: false, reverse: false, prices: true, showLevels: true, pct: false,
+  labelH: 'left', labelV: 'middle', bg: true, bgA: 0.15, font: 12, oneColor: ''
+};
+const fibOf = o => { const f = stOf(o).fib; return f ? { ...FIB_DEF, ...f, levels: f.levels || FIB_DEF.levels } : FIB_DEF; };
+const trimL = v => String(+(+v).toFixed(4));
+registerOverlay({
+  name: 'fibonacciLine', totalStep: 3, needDefaultPointFigure: true, needDefaultXAxisFigure: true, needDefaultYAxisFigure: true,
+  createPointFigures: ({ coordinates: c, overlay: o, chart, yAxis, bounding }) => {
+    if (c.length < 2 || !yAxis) return [];
+    const F = fibOf(o), [p0, p1] = o.points, figs = [];
+    const a = F.reverse ? p0.value : p1.value, b = F.reverse ? p1.value : p0.value; // 레벨 0 → a, 레벨 1 → b
+    const x0 = F.extL ? 0 : Math.min(c[0].x, c[1].x), x1 = F.extR ? bounding.width : Math.max(c[0].x, c[1].x);
+    const lv = F.levels.filter(l => l.on && l.v !== '' && !isNaN(+l.v)).map(l => ({ ...l, v: +l.v, col: F.oneColor || l.c, price: a + (b - a) * +l.v }))
+      .map(l => ({ ...l, y: yAxis.convertToPixel(l.price) })).sort((m, n) => m.v - n.v);
+    const ds = F.lineStyle === 'solid' ? {} : { style: 'dashed', dashedValue: F.lineStyle === 'dotted' ? [2, 3] : [6, 4] };
+    if (F.bg) for (let i = 0; i + 1 < lv.length; i++) {
+      const u = lv[i], d = lv[i + 1];
+      figs.push({ type: 'polygon', attrs: { coordinates: [{ x: x0, y: u.y }, { x: x1, y: u.y }, { x: x1, y: d.y }, { x: x0, y: d.y }] }, styles: { style: 'fill', color: hexA(d.col, F.bgA) } });
+    }
+    const pp = precisionOf(chart), fs = +F.font || 12;
+    for (const l of lv) {
+      figs.push(ln({ x: x0, y: l.y }, { x: x1, y: l.y }, { color: l.col, size: +F.lineSize || 1, ...ds }));
+      const parts = [];
+      if (F.showLevels) parts.push(F.pct ? trimL(l.v * 100) + '%' : trimL(l.v));
+      if (F.prices) parts.push(`(${Number(l.price).toLocaleString('en-US', { minimumFractionDigits: pp, maximumFractionDigits: pp })})`);
+      if (!parts.length) continue;
+      const tx = F.labelH === 'right' ? x1 + (F.extR ? -4 : 4) : F.labelH === 'center' ? (x0 + x1) / 2 : x0 + (F.extL ? 4 : -4);
+      const align = F.labelH === 'right' ? (F.extR ? 'right' : 'left') : F.labelH === 'center' ? 'center' : (F.extL ? 'left' : 'right');
+      figs.push({ type: 'text', ignoreEvent: true, attrs: { x: tx, y: l.y + (F.labelV === 'top' ? -2 : F.labelV === 'bottom' ? 2 : 0), text: parts.join(''), align, baseline: F.labelV === 'top' ? 'bottom' : F.labelV === 'bottom' ? 'top' : 'middle' },
+        styles: { color: l.col, size: fs, backgroundColor: 'transparent', borderSize: 0, paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } });
+    }
+    if (F.trend) figs.push(ln(c[0], c[1], { color: F.trendColor, size: 1, style: 'dashed', dashedValue: [4, 4] }));
+    return figs;
+  }
+});
 
 // 롱/숏 포지션: 진입 → 목표 → 손절
 const position = (name, isLong) => ({
@@ -319,7 +398,7 @@ const NAMES = {
   segment: '추세선', rayLine: '레이', straightLine: '확장선', infoLine: '정보선', trendAngle: '추세 각도', arrowLine: '화살표 선',
   horizontalStraightLine: '수평선', horizontalRayLine: '수평 레이', verticalStraightLine: '수직선', crossLine: '크로스 라인',
   parallelChannel: '평행 채널', regressionTrend: '회귀 추세', flatTopBottom: '평탄 상단/하단', disjointChannel: '분리 채널',
-  fibonacciLine: '피보나치 되돌림',
+  fibonacciLine: '피보나치 되돌림', tvMeasure: '측정',
   xabcd: 'XABCD 패턴', cypher: '사이퍼 패턴', abcd: 'ABCD 패턴', trianglePattern: '삼각형 패턴', threeDrives: '쓰리 드라이브 패턴', headShoulders: '헤드 앤 숄더',
   elliottImpulse: '엘리엇 충격파 (12345)', elliottCorrection: '엘리엇 조정파 (ABC)', elliottTriangle: '엘리엇 삼각형 (ABCDE)', elliottDoubleCombo: '엘리엇 이중 조합 (WXY)', elliottTripleCombo: '엘리엇 삼중 조합 (WXYXZ)',
   longPosition: '롱 포지션', shortPosition: '숏 포지션', forecast: '예측',
@@ -349,6 +428,8 @@ const GROUPS = [
 // 채우기(배경) 투명도를 바꿀 수 있는 도구
 const FILLABLE = ['rectBox', 'parallelChannel', 'regressionTrend', 'flatTopBottom', 'disjointChannel', 'xabcd', 'cypher', 'trianglePattern', 'headShoulders', 'priceRange', 'dateRange', 'datePriceRange'];
 const NO_STYLE = ['longPosition', 'shortPosition'];
+// 상세 설정 창이 있는 도구
+const DETAIL = ['fibonacciLine'];
 // 도구별 기본 스타일
 const DEFAULT_STYLE = { color: '#2962ff', size: 1, line: 'solid', fill: 0.15 };
 const TOOL_DEFAULTS = {
@@ -361,5 +442,5 @@ const TOOL_DEFAULTS = {
   regressionTrend: { color: '#2962ff', fill: 0.08 }, parallelChannel: { color: '#2962ff', fill: 0.1 }
 };
 
-window.TOOLKIT = { ICONS, NAMES, HINTS, SHORTCUTS, GROUPS, FILLABLE, NO_STYLE, DEFAULT_STYLE, TOOL_DEFAULTS, hexA };
+window.TOOLKIT = { DETAIL, FIB_DEF, ICONS, NAMES, HINTS, SHORTCUTS, GROUPS, FILLABLE, NO_STYLE, DEFAULT_STYLE, TOOL_DEFAULTS, hexA };
 })();

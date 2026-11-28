@@ -300,6 +300,20 @@
   body.mobile #right .wl-virt .wl-row{height:48px;padding-top:0;padding-bottom:0}
   .wl-head{position:sticky;top:0;z-index:2;background:var(--panel)}
   .wl-row .sn{white-space:nowrap;overflow:hidden}
+  #dsModal{background:rgba(0,0,0,.25)}
+  #dsBox{width:min(520px,96vw);max-height:90vh;background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;overflow:hidden}
+  #dsBox .hd{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--line);font-weight:700}
+  #dsBody{padding:8px 16px;overflow-y:auto}
+  #dsBody .dr{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  #dsBody .ck{display:inline-flex;align-items:center;gap:5px;margin-right:10px}
+  #dsBody input[type=range]{width:140px}
+  .fibgrid{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .fibgrid .fl{display:flex;align-items:center;gap:6px}
+  .fibgrid input[type=number]{width:80px}
+  #dsBox .ft{display:flex;gap:6px;padding:10px 12px;border-top:1px solid var(--line)}
+  #dsBox .ft button{border:1px solid var(--line);padding:6px 14px}
+  body.mobile #dsBox{width:100vw;height:100%;max-height:none;border-radius:0}
+  body.mobile .fibgrid{grid-template-columns:1fr}
 </style>
 </head>
 <body>
@@ -339,6 +353,7 @@
       <select id="dbLine" class="stl" title="선 모양"><option value="solid">━ 실선</option><option value="dashed">╍ 파선</option><option value="dotted">┈ 점선</option></select>
       <label id="dbFillW" class="stl" title="배경 진하기">▨<input type="range" id="dbFill" min="0" max="0.6" step="0.02"></label>
       <span class="vs"></span>
+      <button id="dbSet" title="설정 (더블클릭)">⚙</button>
       <button id="dbClone" title="복제">⧉</button>
       <button id="dbAlert" title="이 작도에 알림 걸기">⏰</button>
       <button id="dbDel" title="삭제 (Delete)">🗑</button>
@@ -400,6 +415,13 @@
     <div class="hd"><span id="alTitle">알림 만들기</span><button id="alClose">✕</button></div>
     <div id="alBody"></div>
     <div class="ft"><button id="alCancel">취소</button><button id="alOk" class="pri">만들기</button></div>
+  </div>
+</div>
+<div id="dsModal" class="modal">
+  <div id="dsBox">
+    <div class="hd"><span id="dsTitle">설정</span><button id="dsClose">✕</button></div>
+    <div id="dsBody"></div>
+    <div class="ft"><button id="dsReset">기본값</button><span style="flex:1"></span><button id="dsCancel">취소</button><button id="dsOk" class="pri">확인</button></div>
   </div>
 </div>
 <div class="menu" id="ctxMenu"></div>
