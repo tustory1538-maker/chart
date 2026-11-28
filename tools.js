@@ -902,34 +902,73 @@ reg({
   }
 });
 
-// ── 가격 범위 · 날짜 범위 (트뷰 모양) ──
+// ── 가격 범위 · 날짜 범위 (트뷰 모양: 파란 상자 + 흰 라벨, 선택하면 가격축·시간축에 범위 표시) ──
+const RANGE_COL = '#2962FF';
+const isSel = o => (window.TOOL_CTX || {}).selId === o.id || o.currentStep !== -1;
+klinecharts.registerFigure({
+  name: 'lightBox', checkEventOn: () => false,
+  draw: (ctx, a) => {
+    const size = 13, lh = 18; ctx.save(); ctx.font = `${size}px ${FONT}`;
+    const w = Math.max(...a.lines.map(t => ctx.measureText(t).width)) + 24, h = a.lines.length * lh + 12;
+    let x = Math.min(Math.max(4, a.x - w / 2), (a.maxX || 1e9) - w - 4), y = a.anchor === 'bottom' ? a.y - h : a.y;
+    if (a.maxY) y = Math.min(Math.max(2, y), a.maxY - h - 2);
+    ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 6; ctx.fillStyle = '#ffffff'; rr(ctx, x, y, w, h, 5); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.fillStyle = '#131722'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    a.lines.forEach((t, i) => ctx.fillText(t, x + w / 2, y + 6 + lh * i + lh / 2));
+    ctx.restore();
+  }
+});
+const lightBox = (x, y, lines, anchor, bounding) => ({ type: 'lightBox', ignoreEvent: true, attrs: { x, y, lines, anchor, maxX: bounding.width, maxY: bounding.height } });
+const KDAY = ['일', '월', '화', '수', '목', '금', '토'];
+const fmtTag = (chart, ts) => {
+  const d = new Date(ts + 9 * 36e5), p = n => String(n).padStart(2, '0'), ymd = `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
+  const list = chart.getDataList(), intraday = list.length > 1 && list[1].timestamp - list[0].timestamp < 864e5;
+  return `${KDAY[d.getUTCDay()]} ${ymd}${intraday ? ` ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}` : ''}`;
+};
+const tagW = t => textW(t) * 13 / 12 + 16;
 function rangeFigs(kind) {
-  return args => {
-    const { coordinates: c, overlay: o, chart, xAxis, bounding } = args;
+  return ({ coordinates: c, overlay: o, chart, xAxis, bounding }) => {
     if (c.length < 2) return [];
-    const [p0, p1] = o.points, up = p1.value >= p0.value, col = kind === 'date' ? (c[1].x >= c[0].x ? '#2962FF' : '#F23645') : up ? '#2962FF' : '#F23645';
+    const [p0, p1] = o.points, col = RANGE_COL;
     const x0 = Math.min(c[0].x, c[1].x), x1 = Math.max(c[0].x, c[1].x), y0 = Math.min(c[0].y, c[1].y), y1 = Math.max(c[0].y, c[1].y), mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
     const figs = [polyFill([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], hexA(col, 0.2))];
-    const lines = [];
     if (kind === 'price') {
-      figs.push(ln({ x: x0, y: c[0].y }, { x: x1, y: c[0].y }, { color: col, size: 1 }), ln({ x: x0, y: c[1].y }, { x: x1, y: c[1].y }, { color: col, size: 1 }),
-        ln({ x: mx, y: c[0].y }, { x: mx, y: c[1].y }, { color: col, size: 1 }), arrowHead({ x: mx, y: c[0].y }, { x: mx, y: c[1].y }, col, 7));
+      const up = p1.value >= p0.value;
+      figs.push(ln({ x: x0, y: c[0].y }, { x: x1, y: c[0].y }, { color: col, size: 2 }), ln({ x: x0, y: c[1].y }, { x: x1, y: c[1].y }, { color: col, size: 2 }),
+        ln({ x: mx, y: c[0].y }, { x: mx, y: c[1].y }, { color: col, size: 2 }), arrowHead({ x: mx, y: c[0].y }, { x: mx, y: c[1].y }, col, 9));
       const pp = precisionOf(chart), d = p1.value - p0.value, ticks = Math.round(d * Math.pow(10, pp));
-      lines.push(`${sgn(d, pp)} (${sgn(pct(p0.value, p1.value))}%) ${ticks > 0 ? '+' : ''}${ticks.toLocaleString('en-US')}`);
-      figs.push(infoBox(mx, up ? y0 - 8 : y1 + 8, lines, col, up ? 'bottom' : 'top', bounding));
+      figs.push(lightBox(mx, up ? y0 - 8 : y1 + 8, [`${sgn(d, pp)} (${sgn(pct(p0.value, p1.value))}%) ${ticks > 0 ? '+' : ''}${ticks.toLocaleString('en-US')}`], up ? 'bottom' : 'top', bounding));
     } else {
-      figs.push(ln({ x: c[0].x, y: y0 }, { x: c[0].x, y: y1 }, { color: col, size: 1 }), ln({ x: c[1].x, y: y0 }, { x: c[1].x, y: y1 }, { color: col, size: 1 }),
-        ln({ x: c[0].x, y: my }, { x: c[1].x, y: my }, { color: col, size: 1 }), arrowHead({ x: c[0].x, y: my }, { x: c[1].x, y: my }, col, 7));
+      figs.push(ln({ x: c[0].x, y: y0 }, { x: c[0].x, y: y1 }, { color: col, size: 2 }), ln({ x: c[1].x, y: y0 }, { x: c[1].x, y: y1 }, { color: col, size: 2 }),
+        ln({ x: c[0].x, y: my }, { x: c[1].x, y: my }, { color: col, size: 2 }), arrowHead({ x: c[0].x, y: my }, { x: c[1].x, y: my }, col, 9));
       const i0 = Math.round(idxAt(xAxis, c[0])), i1 = Math.round(idxAt(xAxis, c[1])), list = chart.getDataList(); let vol = 0;
       for (let i = Math.max(0, Math.min(i0, i1)); i <= Math.min(list.length - 1, Math.max(i0, i1)); i++) vol += list[i].volume || 0;
-      lines.push(`${i1 - i0}봉, ${span((p1.timestamp || 0) - (p0.timestamp || 0))}`, `거래량 ${fmtVol(vol)}`);
-      figs.push(infoBox(mx, y1 + 8, lines, col, 'top', bounding));
+      figs.push(lightBox(mx, y1 + 8, [`${i1 - i0}봉, ${span((p1.timestamp || 0) - (p0.timestamp || 0))}`, `거래량 ${fmtVol(vol)}`], 'top', bounding));
     }
     return figs;
   };
 }
-reg({ name: 'priceRange', totalStep: 3, createPointFigures: rangeFigs('price') });
-reg({ name: 'dateRange', totalStep: 3, createPointFigures: rangeFigs('date') });
+// 선택했을 때 가격축: 두 가격 태그 + 사이 파란 띠
+const rangeYAxis = ({ coordinates: c, overlay: o, chart, bounding }) => {
+  if (c.length < 2 || !isSel(o)) return [];
+  const y0 = Math.min(c[0].y, c[1].y), y1 = Math.max(c[0].y, c[1].y), W = bounding.width;
+  const tag = (y, v) => [{ type: 'rect', ignoreEvent: true, attrs: { x: 0, y: y - 11, width: W, height: 22 }, styles: { style: 'fill', color: RANGE_COL } },
+    { type: 'text', ignoreEvent: true, attrs: { x: 6, y, text: fmtP(chart, v), align: 'left', baseline: 'middle' }, styles: { color: '#fff', size: 12, backgroundColor: 'transparent', borderSize: 0, paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }];
+  return [{ type: 'rect', ignoreEvent: true, attrs: { x: 0, y: y0, width: W, height: y1 - y0 }, styles: { style: 'fill', color: hexA(RANGE_COL, 0.25) } },
+    ...tag(c[0].y, o.points[0].value), ...tag(c[1].y, o.points[1].value)];
+};
+// 선택했을 때 시간축: 두 날짜 태그 + 사이 띠
+const rangeXAxis = ({ coordinates: c, overlay: o, chart }) => {
+  if (c.length < 2 || !isSel(o)) return [];
+  const x0 = Math.min(c[0].x, c[1].x), x1 = Math.max(c[0].x, c[1].x);
+  const tag = (x, ts) => { const t = fmtTag(chart, ts), w = tagW(t); return [{ type: 'rect', ignoreEvent: true, attrs: { x: x - w / 2, y: 0, width: w, height: 22 }, styles: { style: 'fill', color: RANGE_COL } },
+    { type: 'text', ignoreEvent: true, attrs: { x, y: 11, text: t, align: 'center', baseline: 'middle' }, styles: { color: '#fff', size: 12, backgroundColor: 'transparent', borderSize: 0, paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }]; };
+  return [{ type: 'rect', ignoreEvent: true, attrs: { x: x0, y: 0, width: x1 - x0, height: 22 }, styles: { style: 'fill', color: hexA(RANGE_COL, 0.25) } },
+    ...tag(c[0].x, o.points[0].timestamp), ...tag(c[1].x, o.points[1].timestamp)];
+};
+const RANGE_EV = { needDefaultXAxisFigure: false, needDefaultYAxisFigure: false, createYAxisFigures: rangeYAxis, createXAxisFigures: rangeXAxis };
+reg({ name: 'priceRange', totalStep: 3, ...RANGE_EV, createPointFigures: rangeFigs('price') });
+reg({ name: 'dateRange', totalStep: 3, ...RANGE_EV, createPointFigures: rangeFigs('date') });
 
 // ── 롱/숏 포지션 (트뷰처럼 계좌·리스크로 수량·손익 계산) ──
 const positionTV = (name, isLong) => {

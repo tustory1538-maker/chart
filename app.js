@@ -1684,7 +1684,7 @@ $('#dbSw').innerHTML = SWATCHES.map(c => `<span class="sw" data-c="${c}" style="
 function setSelId(id) {
   const prev = TOOL_CTX.selId; if (prev === id) return;
   TOOL_CTX.selId = id;
-  cells.forEach(c => [prev, id].forEach(x => { const o = x && c.chart.getOverlays({ id: x })[0]; if (o && /Position$/.test(o.name)) c.chart.overrideOverlay({ id: x, extendData: { ...o.extendData } }); }));
+  cells.forEach(c => [prev, id].forEach(x => { const o = x && c.chart.getOverlays({ id: x })[0]; if (o && /Position$|^priceRange$|^dateRange$/.test(o.name)) c.chart.overrideOverlay({ id: x, extendData: { ...o.extendData } }); }));
 }
 function showDrawBar(cell, o) {
   sel = { cell, id: o.id }; lastOvTap = Date.now();
