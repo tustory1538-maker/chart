@@ -637,7 +637,7 @@ const isHA = () => L && L.settings.chartType === 'heikin_ashi';
 const tfUnit = tf => /m$/.test(tf) ? 'm' : /h$/.test(tf) ? 'h' : /d$/.test(tf) ? 'd' : /w$/.test(tf) ? 'w' : 'M';
 const visOK = (st, tf) => !st || (!st.hide && (!st.vis || st.vis[tfUnit(tf)] !== false));
 const drawUid = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-let lastOvRC = 0, rcOverlay = null;
+let lastOvRC = 0, rcOverlay = null, lastOvTap = 0;
 const undoStack = [], redoStack = [];
 function pushUndo(key, before, after) {
   const top = undoStack[undoStack.length - 1], now = Date.now();
@@ -705,6 +705,22 @@ class Cell {
         if (Date.now() - lastOvRC <= 300) { if (rcOverlay && rcOverlay.cell === this) openDrawMenu(this, rcOverlay.id, ev); rcOverlay = null; }
         else if (!R.on) openCtxMenu(this, ev);
       }, 30);
+    });
+    // 분할 화면: 빈 곳을 두 번 클릭/탭하면 이 칸만 전체화면, 다시 두 번이면 분할로
+    let tapDown = null, lastTap = null;
+    this.cv.addEventListener('pointerdown', e => { tapDown = { x: e.clientX, y: e.clientY }; }, true);
+    this.cv.addEventListener('pointerup', e => {
+      const d = tapDown; tapDown = null;
+      if (e.button !== 0 || cells.length < 2 || !d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) { lastTap = null; return; }
+      if (activeTool || pendingPos || picking) { lastTap = null; return; }
+      const r = this.cv.getBoundingClientRect(), now = Date.now();
+      if (e.clientX > r.right - 64 || e.clientY > r.bottom - 28) { lastTap = null; return; } // 가격축·시간축은 제외
+      if (lastTap && now - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+        lastTap = null;
+        setTimeout(() => { if (Date.now() - lastOvTap > 500) { setActive(this.idx); toggleMaximize(); } }, 30); // 작도 더블클릭(설정 창)과 안 겹치게
+        return;
+      }
+      lastTap = { t: now, x: e.clientX, y: e.clientY };
     });
     // 롱/숏 한 번 클릭 배치 (끌면 그냥 차트 이동)
     let posDown = null;
@@ -923,10 +939,11 @@ class Cell {
       onRemoved: e => { if (sel && sel.id === e.overlay.id) hideDrawBar(); if (!this.suppress) setTimeout(() => this.saveDrawings(), 0); },
       // 트뷰처럼: 우클릭 = 작도 메뉴, 더블클릭 = 설정 창, 마우스 휠 클릭 = 삭제
       onRightClick: e => { e.preventDefault && e.preventDefault(); lastOvRC = Date.now(); rcOverlay = { cell: this, id: e.overlay.id }; },
-      onDoubleClick: e => { if (e.overlay.currentStep !== -1) return; showDrawBar(this, e.overlay); openDrawSettings(); },
+      onClick: () => { lastOvTap = Date.now(); },
+      onDoubleClick: e => { lastOvTap = Date.now(); if (e.overlay.currentStep !== -1) return; showDrawBar(this, e.overlay); openDrawSettings(); },
       onMouseEnter: e => { this.hoverOv = e.overlay.id; },
       onMouseLeave: e => { if (this.hoverOv === e.overlay.id) this.hoverOv = null; },
-      onSelected: e => { if (e.overlay.currentStep === -1) showDrawBar(this, e.overlay); else sel = { cell: this, id: e.overlay.id }; },
+      onSelected: e => { lastOvTap = Date.now(); if (e.overlay.currentStep === -1) showDrawBar(this, e.overlay); else sel = { cell: this, id: e.overlay.id }; },
       onDeselected: e => { if (sel && (!e.overlay || e.overlay.id === sel.id)) hideDrawBar(); }
     };
   }
@@ -1734,7 +1751,7 @@ $('#ctxMenu').addEventListener('click', e => {
 }, true);
 
 // 설정 창 (트뷰처럼 탭: 스타일 · 글자 · 좌표 · 표시) — 항목은 tools.js의 TOOL_OPTS에서
-let dsOrig = null, dsTab = 'style';
+let dsOrig = null, dsTab = 'style', dsOpenAt = 0;
 const DS_TABS = [['style', '스타일'], ['text', '글자'], ['coords', '좌표'], ['vis', '표시']];
 function openDrawSettings(tab) {
   const o = selOverlay(); if (!o || !o.extendData?.st) return toast('이 도구는 설정할 게 없어요');
@@ -1742,6 +1759,7 @@ function openDrawSettings(tab) {
   const opts = TK.TOOL_OPTS[o.name] || {};
   dsTab = typeof tab === 'string' && (tab !== 'text' || opts.text) ? tab : 'style';
   renderDrawSettings();
+  dsOpenAt = Date.now();
   $('#dsModal').classList.add('show');
   if (dsTab === 'text') setTimeout(() => { const t = $('#dsBody textarea'); if (t) { t.focus(); t.select(); } }, 60);
 }
@@ -1859,7 +1877,7 @@ $('#dsCancel').onclick = () => {
   $('#dsModal').classList.remove('show');
 };
 $('#dsOk').onclick = $('#dsClose').onclick = () => $('#dsModal').classList.remove('show');
-$('#dsModal').addEventListener('click', e => { if (e.target.id === 'dsModal') $('#dsModal').classList.remove('show'); });
+$('#dsModal').addEventListener('click', e => { if (e.target.id === 'dsModal' && Date.now() - dsOpenAt > 500) $('#dsModal').classList.remove('show'); }); // 더블클릭 두 번째 클릭이 바깥에 떨어져도 안 닫힘
 $('#dbSet').addEventListener('click', () => openDrawSettings());
 // 템플릿: 도구마다 이름 붙여 저장해 두고 골라 쓰기
 function renderTplSelect(o) {
@@ -1930,6 +1948,7 @@ function snapshot() {
 function toggleMaximize() {
   if (cells.length < 2) return;
   const g = $('#grid'); g.classList.toggle('max');
+  updateMobileBar();
   setTimeout(() => cells.forEach(c => { c.chart.resize(); c.fitPanes(); }), 30);
 }
 document.addEventListener('keydown', e => {
@@ -3410,8 +3429,7 @@ function updateMobileBar() {
   if (!L || !cells.length) return;
   $('#mTf').textContent = activeCell().st.tf;
   const n = cells.length;
-  $('#mCell').style.display = n > 1 ? '' : 'none';
-  $('#mCell').textContent = $('#grid').classList.contains('max') ? `${L.active + 1}/${n}` : `⊞ ${n}`;
+  void n;
 }
 $('#mTf').onclick = e => {
   e.stopPropagation();
@@ -3422,15 +3440,6 @@ $('#mTf').onclick = e => {
   const m = $('#tfMenu'); m.style.left = Math.max(4, Math.min(m.getBoundingClientRect().left, innerWidth - m.offsetWidth - 6)) + 'px';
 };
 $('#tfMenu').addEventListener('click', e => { const b = e.target.closest('[data-tf]'); if (b) { changeTf(b.dataset.tf); closeMenus(); } });
-// 폰 분할: 전체 보기 → 1칸 → 2칸 → … → 다시 전체
-$('#mCell').onclick = () => {
-  const g = $('#grid'), n = cells.length;
-  if (!g.classList.contains('max')) { g.classList.add('max'); setActive(0); }
-  else if (L.active < n - 1) setActive(L.active + 1);
-  else g.classList.remove('max');
-  setTimeout(() => cells.forEach(c => { c.chart.resize(); c.fitPanes(); }), 30);
-  updateMobileBar();
-};
 $('#mPrev').onclick = () => wlNav(-1);
 $('#mNext').onclick = () => wlNav(1);
 // 관심종목 화면에서 종목을 고르면 차트로 돌아가기
