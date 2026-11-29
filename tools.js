@@ -972,6 +972,7 @@ reg({ name: 'dateRange', totalStep: 3, ...RANGE_EV, createPointFigures: rangeFig
 
 // ── 롱/숏 포지션 (트뷰처럼 계좌·리스크로 수량·손익 계산) ──
 const positionTV = (name, isLong) => {
+  // 점 4개: [0] 진입 왼쪽(옆으로만) · [1] 목표(오른쪽) · [2] 손절(오른쪽) · [3] 진입 오른쪽(상하좌우)
   // 롱: 진입가 위 = 이익(초록)·아래 = 손실(빨강) / 숏: 반대. 목표·손절이 진입가를 넘어가지 않게 막음
   const profitSide = (v, entry) => isLong ? v > entry : v < entry;
   const clamp = (pt, entry, wantProfit) => {
@@ -980,18 +981,17 @@ const positionTV = (name, isLong) => {
     if (above && pt.value <= entry) pt.value = entry + eps;
     if (!above && pt.value >= entry) pt.value = entry - eps;
   };
+  const sameX = (pt, ref) => { if (!ref) return; pt.timestamp = ref.timestamp; pt.dataIndex = ref.dataIndex; };
   return {
-    name, totalStep: 4, needDefaultPointFigure: true, needDefaultXAxisFigure: false, needDefaultYAxisFigure: true,
+    name, totalStep: 5, needDefaultPointFigure: true, needDefaultXAxisFigure: false, needDefaultYAxisFigure: true,
     createPointFigures: ({ coordinates: c, overlay: o, chart, bounding }) => {
-      if (c.length < 2) return [];
+      if (c.length < 3) return [];
       const p = o.points, entry = p[0].value, pp = precisionOf(chart);
-      let lv1 = { v: p[1].value, y: c[1].y }, lv2;
-      if (c.length >= 3 && p[2] && p[2].value != null) lv2 = { v: p[2].value, y: c[2].y };
-      else lv2 = { v: entry - (lv1.v - entry) / 2, y: c[0].y + (c[0].y - c[1].y) / 2 };
-      // 목표 = 이익 쪽 레벨, 손절 = 손실 쪽 레벨 (예전에 반대로 그린 것도 색은 위치대로)
+      const xL = c[0].x, xR = (c[3] || c[1]).x, x = Math.min(xL, xR), w = Math.max(Math.abs(xR - xL), 2), yE = c[3] ? c[3].y : c[0].y;
+      const lv1 = { v: p[1].value, y: c[1].y }, lv2 = { v: p[2].value, y: c[2].y };
       const tp = profitSide(lv1.v, entry) || !profitSide(lv2.v, entry) ? lv1 : lv2, sl = tp === lv1 ? lv2 : lv1;
-      const x = Math.min(c[0].x, c[1].x), w = Math.max(Math.abs(c[1].x - c[0].x), 2);
-      const box = (y1, y2, col) => polyFill([{ x, y: y1 }, { x: x + w, y: y1 }, { x: x + w, y: y2 }, { x, y: y2 }], col);
+      const sel = (window.TOOL_CTX || {}).selId === o.id, ev = !sel; // 선택 안 됐을 땐 터치를 안 가져감 → 끌면 차트 이동
+      const box = (y1, y2, col) => ({ ...polyFill([{ x, y: y1 }, { x: x + w, y: y1 }, { x: x + w, y: y2 }, { x, y: y2 }], col), ignoreEvent: ev });
       const acc = +OPT(o, 'account', 1000), risk = +OPT(o, 'risk', 1), mode = OPT(o, 'riskMode', '%'), qdp = +OPT(o, 'qtyDp', 3);
       const riskAmt = mode === '%' ? acc * risk / 100 : risk, perUnit = Math.abs(entry - sl.v) || 1e-12;
       const qty = Math.floor(riskAmt / perUnit * Math.pow(10, qdp)) / Math.pow(10, qdp);
@@ -999,32 +999,29 @@ const positionTV = (name, isLong) => {
       const ticks = v => Math.round(Math.abs(v) * Math.pow(10, pp)).toLocaleString('en-US');
       const compact = OPT(o, 'compact', false), cx = x + w / 2, G = '#089981', Rd = '#F23645';
       const tOk = profitSide(tp.v, entry), sOk = !profitSide(sl.v, entry);
-      const tUp = tp.y < c[0].y, sUp = sl.y < c[0].y;
+      const tUp = tp.y < yE, sUp = sl.y < yE;
+      const boxes = [box(yE, tp.y, hexA(tOk ? G : Rd, 0.2)), box(yE, sl.y, hexA(sOk ? Rd : G, 0.2)),
+        { ...ln({ x, y: yE }, { x: x + w, y: yE }, { color: '#9598a1', size: 1 }), ignoreEvent: ev }];
+      const showLbl = OPT(o, 'alwaysLbl', false) || sel || o.currentStep !== -1;
+      if (!showLbl) return boxes;
       const tLines = compact ? [`${sgn(pct(entry, tp.v))}%`] : [`목표: ${fmtPx(chart, tp.v)} (${sgn(pct(entry, tp.v))}%) ${ticks(tp.v - entry)}, 금액: ${tAmt.toFixed(2)}`];
       const sLines = compact ? [`${sgn(pct(entry, sl.v))}%`] : [`손절: ${fmtPx(chart, sl.v)} (${sgn(pct(entry, sl.v))}%) ${ticks(entry - sl.v)}, 금액: ${sAmt.toFixed(2)}`];
       const mLines = compact ? [`${rrv.toFixed(2)}`] : [`${isLong ? '롱' : '숏'} · 수량: ${qty}`, `손익비: ${rrv.toFixed(2)}`];
-      const boxes = [
-        box(c[0].y, tp.y, hexA(tOk ? G : Rd, 0.2)), box(c[0].y, sl.y, hexA(sOk ? Rd : G, 0.2)),
-        ln({ x, y: c[0].y }, { x: x + w, y: c[0].y }, { color: '#9598a1', size: 1 })];
-      // 라벨은 선택했을 때(또는 그리는 중)만 — 설정에서 '라벨 항상 표시'를 켜면 항상
-      const ctx = window.TOOL_CTX || {}, showLbl = OPT(o, 'alwaysLbl', false) || ctx.selId === o.id || o.currentStep !== -1;
-      if (!showLbl) return boxes;
       return [...boxes,
         infoBox(cx, tp.y + (tUp ? -4 : 4), tLines, tOk ? G : Rd, tUp ? 'bottom' : 'top', bounding),
         infoBox(cx, sl.y + (sUp ? -4 : 4), sLines, sOk ? Rd : G, sUp ? 'bottom' : 'top', bounding),
-        infoBox(cx, c[0].y + (tUp ? 4 : -4), mLines, isLong ? G : Rd, tUp ? 'top' : 'bottom', bounding)
-      ];
+        infoBox(cx, yE + (tUp ? 4 : -4), mLines, isLong ? G : Rd, tUp ? 'top' : 'bottom', bounding)];
     },
-    performEventMoveForDrawing: ({ currentStep, points, performPoint }) => {
-      const entry = points[0] && points[0].value;
-      if (currentStep === 2) clamp(performPoint, entry, true);
-      if (currentStep === 3) { performPoint.timestamp = points[0].timestamp; performPoint.dataIndex = points[0].dataIndex; clamp(performPoint, entry, false); }
-    },
-    performEventPressedMove: ({ points, performPointIndex, performPoint }) => {
-      const entry = points[0] && points[0].value;
-      if (performPointIndex === 1) clamp(performPoint, entry, true);
-      if (performPointIndex === 2) { performPoint.timestamp = points[0].timestamp; performPoint.dataIndex = points[0].dataIndex; clamp(performPoint, entry, false); }
-      if (performPointIndex === 0 && points[2]) { points[2].timestamp = points[0].timestamp; points[2].dataIndex = points[0].dataIndex; }
+    performEventPressedMove: ({ points, performPointIndex: i, performPoint: pt }) => {
+      const R = points[3];
+      if (i === 0) { if (R) pt.value = R.value; return; }                       // 왼쪽 네모: 옆으로만
+      if (i === 1) { sameX(pt, R); clamp(pt, points[0].value, true); return; }   // 목표: 오른쪽 모서리에서 위아래
+      if (i === 2) { sameX(pt, R); clamp(pt, points[0].value, false); return; }  // 손절: 오른쪽 모서리에서 위아래
+      if (i === 3) {                                                             // 오른쪽 동그라미: 진입가 + 오른쪽 끝
+        points[0].value = pt.value;
+        [1, 2].forEach(k => sameX(points[k], pt));
+        clamp(points[1], pt.value, true); clamp(points[2], pt.value, false);
+      }
     }
   };
 };

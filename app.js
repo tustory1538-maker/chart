@@ -748,9 +748,27 @@ class Cell {
       const d = selDown; selDown = null;
       if (!d || !sel || e.button !== 0 || activeTool || pendingPos) return;
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || Date.now() - d.t > 400) return;
-      const tapAt = Date.now();
-      setTimeout(() => { if (lastOvTap < d.t && sel && !$('#dsModal').classList.contains('show')) hideDrawBar(); void tapAt; }, 60);
+      setTimeout(() => { if (lastOvTap < d.t && sel && !$('#dsModal').classList.contains('show')) { hideDrawBar(); clearChartSel(this); } }, 60);
     });
+    // 롱/숏 박스는 선택 전엔 터치를 안 받으니(끌면 차트 이동), 짧게 누르면 여기서 직접 선택
+    this.cv.addEventListener('pointerup', e => {
+      const d = posTap; posTap = null;
+      if (!d || e.button !== 0 || activeTool || pendingPos || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || Date.now() - d.t > 400) return;
+      const r = this.cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+      const px = p => this.chart.convertToPixel({ timestamp: p.timestamp, value: p.value }, { paneId: 'candle_pane' });
+      const hit = this.drawings().filter(o => ONE_CLICK.includes(o.name) && o.currentStep === -1 && o.points.length >= 4 && TOOL_CTX.selId !== o.id && o.visible !== false).reverse().find(o => {
+        const q = o.points.map(px); if (q.some(v => !v || v.x == null)) return false;
+        const xs = [q[0].x, q[3].x], ys = q.map(v => v.y);
+        return mx >= Math.min(...xs) && mx <= Math.max(...xs) && my >= Math.min(...ys) && my <= Math.max(...ys);
+      });
+      if (!hit) return;
+      setTimeout(() => {
+        if (lastOvTap >= d.t) return; // 다른 작도를 눌렀음
+        showDrawBar(this, hit);
+      }, 70);
+    });
+    let posTap = null;
+    this.cv.addEventListener('pointerdown', e => { posTap = { x: e.clientX, y: e.clientY, t: Date.now() }; }, true);
     // 롱/숏 한 번 클릭 배치 (끌면 그냥 차트 이동)
     let posDown = null;
     this.cv.addEventListener('pointerdown', e => { if (pendingPos && e.button === 0) posDown = { x: e.clientX, y: e.clientY }; }, true);
@@ -977,6 +995,9 @@ class Cell {
     };
   }
   createDrawing(name, extra = {}) {
+    if (ONE_CLICK.includes(name) && extra.opts && extra.opts.points && extra.opts.points.length === 3) { // 예전 롱/숏(점 3개) → 4개로
+      const [e, t, s] = extra.opts.points; extra.opts.points = [e, t, { ...s, timestamp: t.timestamp }, { timestamp: t.timestamp, value: e.value }];
+    }
     let st = extra.st ? normSt(extra.st) : (NO_STYLE.includes(name) ? { o: { ...(LS.get('toolStyle:' + name, {}).o || {}) } } : toolStyle(name));
     if (NO_STYLE.includes(name) && st) { st = { o: st.o || {}, ...(st.vis ? { vis: st.vis } : {}) }; }
     return this.chart.createOverlay({
@@ -1580,9 +1601,12 @@ function placePosition(cell, clientX, clientY) {
   const ms = cell.ms, idx = Math.round(pt.dataIndex ?? (list.length - 1));
   const ts = pt.timestamp ?? (list[Math.min(idx, list.length - 1)].timestamp + (idx - list.length + 1) * ms);
   const bars = Math.max(8, Math.round((to - from) / 5)), entry = pt.value, sl = span * 0.1, tp = span * 0.2, d = name === 'longPosition' ? 1 : -1;
-  const id = cell.createDrawing(name, { opts: { points: [{ timestamp: ts, value: entry }, { timestamp: ts + bars * ms, value: entry + d * tp }, { timestamp: ts, value: entry - d * sl }], onDrawEnd: null } });
+  const tR = ts + bars * ms;
+  const id = cell.createDrawing(name, { opts: { points: [{ timestamp: ts, value: entry }, { timestamp: tR, value: entry + d * tp }, { timestamp: tR, value: entry - d * sl }, { timestamp: tR, value: entry }], onDrawEnd: null } });
   cell.saveDrawings(); setActiveTool(null);
   const o = ch.getOverlays({ id })[0]; if (o) showDrawBar(cell, o);
+  // 놓는 탭 때문에 켜진 십자선 끄기 (폰에서 바로 손잡이를 끌 수 있게)
+  setTimeout(() => { try { const cs = ch.getChartStore(), real = ch.getOverlays({ id })[0]; cs.setCrosshair(); if (real) cs.setHoverOverlayInfo({ paneId: 'candle_pane', overlay: real, figureType: 'other', figureIndex: -1, figure: null }, () => {}, () => {}); } catch {} }, 0);
 }
 function startTool(name) {
   if (activeTool === name) { cancelDrawing(); return; }
@@ -1680,6 +1704,8 @@ function toggleHide() {
 
 // ───────── 선택한 작도 편집 바 (도구마다 따로 저장) ─────────
 $('#dbSw').innerHTML = SWATCHES.map(c => `<span class="sw" data-c="${c}" style="background:${c}"></span>`).join('');
+// 차트 내부 선택 상태 지우기 (폰에서 빈 곳 탭 했을 때 점 손잡이도 같이 사라지게)
+function clearChartSel(cell) { try { cell.chart.getChartStore().setClickOverlayInfo({ paneId: '', overlay: null, figureType: 'none', figureIndex: -1, figure: null }, () => {}, () => {}); } catch {} }
 // 선택이 바뀌면 롱/숏 라벨(선택했을 때만 보임)을 다시 그림
 function setSelId(id) {
   const prev = TOOL_CTX.selId; if (prev === id) return;
@@ -1688,6 +1714,8 @@ function setSelId(id) {
 }
 function showDrawBar(cell, o) {
   sel = { cell, id: o.id }; lastOvTap = Date.now();
+  // 차트 내부 선택도 같이 (코드로 선택했을 때도 점 손잡이를 바로 끌 수 있게)
+  try { const st = cell.chart.getChartStore(), cur = st.getClickOverlayInfo(); if (!cur.overlay || cur.overlay.id !== o.id) { const real = cell.chart.getOverlays({ id: o.id })[0] || o; st.setClickOverlayInfo({ paneId: 'candle_pane', overlay: real, figureType: 'other', figureIndex: -1, figure: null }, () => {}, () => {}); } } catch {}
   setSelId(o.id);
   const st = o.extendData?.st && o.extendData.st.color ? normSt(o.extendData.st) : null, styled = !!st;
   $('#dbName').textContent = TK.NAMES[o.name] || o.name;
