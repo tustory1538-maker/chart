@@ -296,20 +296,43 @@ async function loadTickers(market) {
   tickerCache[market] = { t: Date.now(), list };
   return list;
 }
-function openWS(url, onMsg, onReopen, sub) {
-  const h = { ws: null, closed: false, timer: null, dropped: false };
+// 웹소켓: 끊기면 자동 재연결 + '좀비 연결'(열려 있는데 데이터가 안 오는 상태) 감시
+const WS_ALL = new Set();
+function openWS(url, onMsg, onReopen, sub, idle = 60000) {
+  const h = { ws: null, closed: false, timer: null, dropped: false, last: Date.now(), tries: 0, idle };
   const connect = () => {
     if (h.closed) return;
-    h.ws = new WebSocket(url);
-    h.ws.onopen = () => { if (sub) h.ws.send(JSON.stringify(sub)); if (h.dropped && onReopen) onReopen(); h.dropped = false; };
-    h.ws.onmessage = async e => { try { const d = typeof e.data === 'string' ? e.data : await e.data.text(); onMsg(JSON.parse(d)); } catch {} };
-    h.ws.onclose = () => { if (!h.closed) { h.dropped = true; h.timer = setTimeout(connect, 2000); } };
-    h.ws.onerror = () => { try { h.ws.close(); } catch {} };
+    clearTimeout(h.timer); h.last = Date.now();
+    let ws; try { ws = h.ws = new WebSocket(url); } catch { h.timer = setTimeout(connect, 3000); return; }
+    ws.onopen = () => { if (ws !== h.ws) return; h.last = Date.now(); h.tries = 0; if (sub) ws.send(JSON.stringify(sub)); if (h.dropped && onReopen) onReopen(); h.dropped = false; };
+    ws.onmessage = async e => { if (ws !== h.ws) return; h.last = Date.now(); try { const d = typeof e.data === 'string' ? e.data : await e.data.text(); onMsg(JSON.parse(d)); } catch {} };
+    ws.onclose = () => { if (ws !== h.ws || h.closed) return; h.dropped = true; h.timer = setTimeout(connect, Math.min(10000, 500 * 2 ** h.tries++)); };
+    ws.onerror = () => { try { ws.close(); } catch {} };
+  };
+  h.kick = () => { // 지금 바로 다시 연결
+    if (h.closed) return; const old = h.ws; h.ws = null; h.dropped = true; h.tries = 0;
+    try { old && old.close(); } catch {} connect();
   };
   connect();
-  h.close = () => { h.closed = true; clearTimeout(h.timer); try { h.ws && h.ws.close(); } catch {} };
+  h.close = () => { h.closed = true; WS_ALL.delete(h); clearTimeout(h.timer); try { h.ws && h.ws.close(); } catch {} };
+  WS_ALL.add(h);
   return h;
 }
+setInterval(() => {
+  const now = Date.now();
+  for (const h of WS_ALL) {
+    const st = h.ws ? h.ws.readyState : -1;
+    if ((st === 1 && now - h.last > h.idle) || (st === 0 && now - h.last > 10000)) h.kick();
+  }
+}, 5000);
+// 화면 다시 볼 때 · 인터넷 다시 연결될 때 · 절전에서 깨어날 때: 조용했던 연결은 바로 새로 연결
+window.__ws = () => ({ openWS, wsWake, WS_ALL });
+function wsWake() { const now = Date.now(); for (const h of WS_ALL) if (!h.ws || h.ws.readyState !== 1 || now - h.last > 4000) h.kick(); }
+window.addEventListener('online', wsWake);
+window.addEventListener('focus', wsWake);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wsWake(); });
+let wakeTick = Date.now();
+setInterval(() => { const n = Date.now(); if (n - wakeTick > 15000) wsWake(); wakeTick = n; }, 3000); // 타이머가 오래 멈췄다 = 절전 복귀
 
 // ───────── 테스트용 가짜 데이터 (?mock) ─────────
 function hash(n) { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); }
@@ -924,7 +947,11 @@ class Cell {
         }
         self.ws = openWS(`${MARKETS[symbol.market].ws}/ws/${symbol.ticker.toLowerCase()}@kline_${tf}`,
           m => { const k = m.k; if (k) push({ timestamp: k.t, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v, turnover: +k.q }); },
-          async () => { try { (await fetchKlines(symbol.market, symbol.ticker, tf, { limit: 200 })).forEach(push); } catch {} });
+          async () => {
+            const gap = Date.now() - (self.lastBar ? self.lastBar.timestamp : 0);
+            if (gap > ms * 180) { self.chart.resetData(); return; } // 너무 오래 끊겼으면 통째로 다시
+            try { (await fetchKlines(symbol.market, symbol.ticker, tf, { limit: 200 })).forEach(push); } catch {}
+          });
       },
       unsubscribeBar() { self.ws && self.ws.close(); self.ws = null; }
     };
@@ -2832,7 +2859,7 @@ function connectWatchlist() {
   [['futures', fut], ['spot', spot]].forEach(([market, syms]) => {
     if (!syms.length) return;
     const url = syms.length > 40 ? `${MARKETS[market].ws}/ws/!miniTicker@arr` : `${MARKETS[market].ws}/stream?streams=${syms.map(s => s.toLowerCase() + '@miniTicker').join('/')}`;
-    wlSockets.push(openWS(url, onMini(market)));
+    wlSockets.push(openWS(url, onMini(market), null, null, syms.length > 40 ? 20000 : 90000));
   });
   if (up.length) wlSockets.push(openWS(MARKETS.upbit.ws, d => {
     if (d.type !== 'ticker') return;
