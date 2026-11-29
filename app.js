@@ -720,7 +720,7 @@ class Cell {
       const v = +this.pchip.dataset.v; this.hidePriceChip(); if (!v || R.on) return;
       const st = this.st;
       AL.list.unshift({ id: alUid(), created: Date.now(), on: true, market: st.market, symbol: st.symbol, tf: st.tf, kind: 'price', op: 'cross', tgt: { type: 'value', v }, freq: 'once', msg: '', sound: true });
-      alertsChanged(); toast(`${fmtPrice(v, this.pp)} 크로싱 알림 추가 ⏰ (선 꾹 → 수정·삭제)`); askNotifyPermission();
+      alertsChanged(); toast(`${fmtPrice(v, this.pp)} 크로싱 알림 추가 ⏰`); askNotifyPermission();
     };
     this.pchip.addEventListener('click', e => { e.stopPropagation(); this.chipAdd(); });
     this.el.appendChild(this.pchip);
@@ -1520,7 +1520,7 @@ function updateReplayUI() { $('#rpTime').textContent = fmtTime(R.T - 1); }
 let picking = false;
 function beginPick() {
   picking = true; replayPause();
-  $('#hintText').textContent = '리플레이 시작할 봉을 클릭하거나 날짜 입력 →';
+  $('#hintText').textContent = '리플레이';
   const d = new Date(Date.now() - 7 * 864e5 + 9 * 36e5).toISOString().slice(0, 16);
   $('#hintExtra').innerHTML = `<input type="datetime-local" id="rpDate" value="${d}"><button id="rpGo">시작</button>`;
   $('#rpGo').onclick = () => { const v = $('#rpDate').value; if (!v) return; endPick(); startReplay(new Date(v + ':00+09:00').getTime()); };
@@ -1674,7 +1674,6 @@ function startTool(name) {
   if (ONE_CLICK.includes(name)) pendingPos = name; // 롱/숏: 클릭 한 번이면 완성
   else activeCell().createDrawing(name);
   setActiveTool(name);
-  if (TK.HINTS[name]) toast(TK.HINTS[name], 3000);
 }
 let flyAt = null;
 function openFly(gid, anchor) {
@@ -1714,7 +1713,7 @@ left.addEventListener('click', e => {
     L.magnet = { off: 'weak', weak: 'strong', strong: 'off' }[L.magnet]; saveLayout(); applyMagnet();
     toast({ off: '자석 끔', weak: '약자석: 캔들 근처에서만 고가/저가/시가/종가에 붙어요', strong: '강자석: 항상 가장 가까운 고가/저가/시가/종가에 붙어요' }[L.magnet], 3000);
   } else if (b.id === 'btnLock') {
-    L.lockAll = !L.lockAll; saveLayout(); applyLock(); toast(L.lockAll ? '모든 작도 잠금 (선택·이동 안 됨)' : '작도 잠금 해제');
+    L.lockAll = !L.lockAll; saveLayout(); applyLock(); toast(L.lockAll ? '모든 작도 잠금' : '작도 잠금 해제');
   } else if (b.id === 'btnHideDraw') toggleHide();
   else if (b.id === 'btnObjTree') openObjTree();
   else if (b.id === 'btnClearDraw') {
@@ -1811,7 +1810,7 @@ $('#dbClone').addEventListener('click', () => {
   const o = selOverlay(); if (!o) return;
   const cell = sel.cell, shift = 5 * cell.ms;
   cell.createDrawing(o.name, { st: o.extendData?.st, opts: { points: o.points.map(p => ({ timestamp: p.timestamp + shift, value: p.value })), onDrawEnd: null } });
-  cell.saveDrawings(); toast('복제했어요 (오른쪽으로 5봉)');
+  cell.saveDrawings(); toast('복제했어요');
 });
 function deleteSelected() { if (sel) sel.cell.chart.removeOverlay({ id: sel.id }); hideDrawBar(); }
 $('#dbDel').addEventListener('click', deleteSelected);
@@ -1831,7 +1830,7 @@ function hideFibLevelAt(cell, o, e) {
   });
   if (best < 0) return false;
   F.levels[best].on = false;
-  showDrawBar(cell, o); editSelected({ fib: F }); toast(`레벨 ${F.levels[best].v} 숨김 (설정에서 다시 켤 수 있어요)`);
+  showDrawBar(cell, o); editSelected({ fib: F }); toast(`레벨 ${F.levels[best].v} 숨김`);
   return true;
 }
 // 작도 목록 (트뷰 오브젝트 트리): 보이기·잠금·삭제·선택
@@ -1853,7 +1852,7 @@ $('#otBody').addEventListener('click', e => {
   if (act === 'del') { cell.chart.removeOverlay({ id: o.id }); }
   else if (act === 'lock') { cell.chart.overrideOverlay({ id: o.id, lock: !o.lock }); cell.saveDrawings(); }
   else if (act === 'hide') { showDrawBar(cell, o); editSelected({ hide: !(o.extendData?.st || {}).hide }); hideDrawBar(); }
-  else { if ((o.extendData?.st || {}).hide) return toast('숨긴 작도예요. 👁을 눌러 보이게 하세요'); showDrawBar(cell, o); }
+  else { if ((o.extendData?.st || {}).hide) return toast('숨긴 작도예요'); showDrawBar(cell, o); }
   setTimeout(renderObjTree, 0);
 });
 $('#otClose').onclick = () => $('#otModal').classList.remove('show');
@@ -1883,8 +1882,8 @@ $('#ctxMenu').addEventListener('click', e => {
   const act = r.dataset.dm, cell = sel.cell;
   if (act === 'settings') openDrawSettings();
   else if (act === 'clone') $('#dbClone').click();
-  else if (act === 'copy') { drawClip = { name: o.name, st: o.extendData?.st, points: o.points.map(p => ({ timestamp: p.timestamp, value: p.value })) }; toast('작도 복사됨 (Ctrl+V로 붙여넣기)'); }
-  else if (act === 'lock') { cell.chart.overrideOverlay({ id: o.id, lock: !o.lock }); cell.saveDrawings(); toast(o.lock ? '잠금 풀었어요' : '잠갔어요 (드래그로 안 움직여요)'); }
+  else if (act === 'copy') { drawClip = { name: o.name, st: o.extendData?.st, points: o.points.map(p => ({ timestamp: p.timestamp, value: p.value })) }; toast('작도 복사됨'); }
+  else if (act === 'lock') { cell.chart.overrideOverlay({ id: o.id, lock: !o.lock }); cell.saveDrawings(); toast(o.lock ? '잠금 풀었어요' : '잠갔어요'); }
   else if (act === 'alert') alertSelectedDrawing();
   else if (act === 'del') deleteSelected();
 }, true);
@@ -2104,7 +2103,7 @@ document.addEventListener('keydown', e => {
   if (ctrl && !e.altKey && code === 'KeyC' && sel) {
     const o = selOverlay(); if (!o) return; pd();
     drawClip = { name: o.name, st: o.extendData?.st, points: o.points.map(p => ({ timestamp: p.timestamp, value: p.value })) };
-    toast('작도 복사됨 (Ctrl+V로 붙여넣기)'); return;
+    toast('작도 복사됨'); return;
   }
   if (ctrl && !e.altKey && code === 'KeyV' && drawClip) {
     pd(); const c = activeCell(), shift = 3 * c.ms;
@@ -3348,7 +3347,7 @@ $('#btnAlert').onclick = () => {
 // 선택한 작도에 알림 걸기
 function alertSelectedDrawing() {
   const o = selOverlay(); if (!o) return;
-  if (!DRAW_LINE.includes(o.name) && !DRAW_CH.includes(o.name)) return toast('이 작도는 알림을 걸 수 없어요 (선·수평선·채널·사각형만)');
+  if (!DRAW_LINE.includes(o.name) && !DRAW_CH.includes(o.name)) return toast('이 작도는 알림을 걸 수 없어요');
   const cell = sel.cell;
   cell.saveDrawings(); // 작도 번호(uid)를 저장해 두기
   openAlertModal({ draw: { key: cell.drawKey(), uid: o.extendData.uid, name: o.name } });
@@ -3414,7 +3413,7 @@ $('#ctxMenu').addEventListener('click', e => {
   const a = AL.list.find(x => x.id === $('#ctxMenu').dataset.aid); if (!a) return;
   const act = r.dataset.am;
   if (act === 'edit') openAlertModal({ edit: a });
-  else if (act === 'off') { a.on = false; alertsChanged(); toast('알림 껐어요 (알림 목록에서 다시 켤 수 있어요)'); }
+  else if (act === 'off') { a.on = false; alertsChanged(); toast('알림 껐어요'); }
   else if (act === 'del') { AL.list = AL.list.filter(x => x !== a); delete AL.rt[a.id]; alertsChanged(); toast('알림 삭제했어요 🗑'); }
 }, true);
 
@@ -3690,7 +3689,7 @@ let drawHintOn = false;
 function drawHint(name) {
   if (!isMobile() || picking) { if (drawHintOn) { $('#hint').classList.remove('show'); drawHintOn = false; } return; }
   if (name) {
-    $('#hintText').textContent = `${TK.NAMES[name]} — ${TK.HINTS[name] || '차트를 눌러서 그리기'}`;
+    $('#hintText').textContent = TK.NAMES[name] || '';
     $('#hintExtra').innerHTML = '';
     $('#hint').classList.add('show'); drawHintOn = true;
   } else if (drawHintOn) { $('#hint').classList.remove('show'); drawHintOn = false; }
