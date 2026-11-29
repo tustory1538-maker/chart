@@ -775,7 +775,7 @@ class Cell {
     this.cv.addEventListener('pointerup', e => {
       if (!pendingPos || !posDown) return;
       const moved = Math.hypot(e.clientX - posDown.x, e.clientY - posDown.y); posDown = null;
-      if (moved < 8) placePosition(this, e.clientX, e.clientY);
+      if (moved < 8) placePosition(this, e.clientX, e.clientY, e.pointerType === 'touch');
     }, true);
     // 커서: 작도 몸통 위 = 이동(✥), 점 위 = 늘리기(↕ ↔ ⤡)
     let pressing = false;
@@ -1590,7 +1590,7 @@ function cancelDrawing() { pendingPos = null; cells.forEach(c => c.cancelDrawing
 // 롱/숏 포지션은 트뷰처럼 클릭 한 번에 진입·목표·손절이 다 있는 상태로 생성 (화면에 보이는 가격 범위에 맞춰 크기 결정)
 const ONE_CLICK = ['longPosition', 'shortPosition'];
 let pendingPos = null;
-function placePosition(cell, clientX, clientY) {
+function placePosition(cell, clientX, clientY, touch) {
   const name = pendingPos; pendingPos = null;
   const r = cell.cv.getBoundingClientRect(), ch = cell.chart;
   const pt = ch.convertFromPixel([{ x: clientX - r.left, y: clientY - r.top }], { paneId: 'candle_pane' })[0];
@@ -1606,7 +1606,7 @@ function placePosition(cell, clientX, clientY) {
   cell.saveDrawings(); setActiveTool(null);
   const o = ch.getOverlays({ id })[0]; if (o) showDrawBar(cell, o);
   // 놓는 탭 때문에 켜진 십자선 끄기 (폰에서 바로 손잡이를 끌 수 있게)
-  setTimeout(() => { try { const cs = ch.getChartStore(), real = ch.getOverlays({ id })[0]; cs.setCrosshair(); if (real) cs.setHoverOverlayInfo({ paneId: 'candle_pane', overlay: real, figureType: 'other', figureIndex: -1, figure: null }, () => {}, () => {}); } catch {} }, 0);
+  if (touch) setTimeout(() => { try { const cs = ch.getChartStore(), real = ch.getOverlays({ id })[0]; cs.setCrosshair(); if (real) cs.setHoverOverlayInfo({ paneId: 'candle_pane', overlay: real, figureType: 'other', figureIndex: -1, figure: null }, () => {}, () => {}); } catch {} }, 0);
 }
 function startTool(name) {
   if (activeTool === name) { cancelDrawing(); return; }
@@ -1715,7 +1715,8 @@ function setSelId(id) {
 function showDrawBar(cell, o) {
   sel = { cell, id: o.id }; lastOvTap = Date.now();
   // 차트 내부 선택도 같이 (코드로 선택했을 때도 점 손잡이를 바로 끌 수 있게)
-  try { const st = cell.chart.getChartStore(), cur = st.getClickOverlayInfo(); if (!cur.overlay || cur.overlay.id !== o.id) { const real = cell.chart.getOverlays({ id: o.id })[0] || o; st.setClickOverlayInfo({ paneId: 'candle_pane', overlay: real, figureType: 'other', figureIndex: -1, figure: null }, () => {}, () => {}); } } catch {}
+  // (클릭 처리가 끝난 뒤에 — 바로 하면 이어지는 클릭이 '빈 곳 클릭'으로 선택을 풀어버림)
+  setTimeout(() => { if (!sel || sel.id !== o.id) return; try { const st = cell.chart.getChartStore(), cur = st.getClickOverlayInfo(); if (!cur.overlay || cur.overlay.id !== o.id) { const real = cell.chart.getOverlays({ id: o.id })[0] || o; st.setClickOverlayInfo({ paneId: 'candle_pane', overlay: real, figureType: 'other', figureIndex: -1, figure: null }, () => {}, () => {}); } } catch {} }, 120);
   setSelId(o.id);
   const st = o.extendData?.st && o.extendData.st.color ? normSt(o.extendData.st) : null, styled = !!st;
   $('#dbName').textContent = TK.NAMES[o.name] || o.name;
