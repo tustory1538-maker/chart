@@ -3442,7 +3442,7 @@ function renderAlertModal() {
         <div class="ar"><label>봉 개수</label><input id="afBars" type="number" step="1" min="1" value="${d.bars}"></div>`;
     }
   }
-  const freqs = d.kind === 'bar' ? [['close', '봉 마감마다'], ['once', '다음 봉 마감 한 번만']] : Object.entries(AL_FREQ);
+  const freqs = d.kind === 'bar' ? [['once', '한 번만'], ['close', '봉 마감마다']] : Object.entries(AL_FREQ);
   html += `<div class="ar"><label>빈도</label><select id="afFreq">${freqs.map(([k, t]) => opt(k, t, d.freq)).join('')}</select></div>
     <div class="ar"><label>메시지</label><input id="afMsg" type="text" placeholder="${esc(describeAlert(d))}" value="${esc(d.msg || '')}"></div>
     <div class="ar"><label>알림 방식</label><div><label class="ck"><input type="checkbox" id="afSound" ${d.sound !== false ? 'checked' : ''}> 소리</label><span class="m">+ 팝업 · 시스템 알림</span></div></div>`;
@@ -3456,10 +3456,10 @@ function readAlertForm() {
   d.tf = v('#afTf') || d.tf;
   const src = v('#afSrc'), prevKind = d.kind;
   if (src === 'bar') {
-    if (d.kind !== 'bar') { d.kind = 'bar'; d.freq = 'close'; }
+    if (d.kind !== 'bar') { d.kind = 'bar'; d.freq = 'once'; }
   } else if (src && src.startsWith('ind:')) {
     const n = src.slice(4);
-    if (d.kind !== 'ind' || d.ind !== n) { d.kind = 'ind'; d.ind = n; d.params = paramsOf(cell, n); d.cond = IND_CONDS[n][0][0]; if (prevKind !== 'ind') d.freq = 'bar'; }
+    if (d.kind !== 'ind' || d.ind !== n) { d.kind = 'ind'; d.ind = n; d.params = paramsOf(cell, n); d.cond = IND_CONDS[n][0][0]; if (prevKind !== 'ind') d.freq = 'once'; }
     else d.cond = v('#afCond') || d.cond;
   } else if (src === 'price') {
     if (d.kind !== 'price') { d.kind = 'price'; d.op = 'cross'; d.tgt = { type: 'value', v: cell.lastBar ? +cell.lastBar.close.toFixed(cell.pp) : 0 }; d.freq = 'once'; }
