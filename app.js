@@ -3081,7 +3081,7 @@ async function sysNotify(title, body, tag) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   try {
     const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
-    if (reg) { await reg.showNotification(title, { body, tag, renotify: true, icon: 'icon-192.png', badge: 'icon-192.png', vibrate: [200, 100, 200] }); return; }
+    if (reg) { await reg.showNotification(title, { body, tag, renotify: true, icon: 'icon-192.png', badge: 'badge-96.png', vibrate: [200, 100, 200, 100, 200], silent: false, timestamp: Date.now() }); return; }
   } catch {}
   try { new Notification(title, { body, tag, icon: 'icon-192.png' }); } catch {}
 }
