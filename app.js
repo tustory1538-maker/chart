@@ -2650,7 +2650,7 @@ function wlCells(p, w) {
   const sg = p.chg > 0 ? '+' : '';
   return { p: p.c, a: p.amt != null ? sg + trimNum(p.amt) : '', r: sg + (+p.chg).toFixed(2) + '%', v: p.qv != null ? (w && w.market === 'upbit' ? fmtKrw(p.qv) : fmtBig(p.qv)) : '', cls };
 }
-let wlRowMap = new Map(), wlOrderSig = '', wlView = [], wlRange = '';
+let wlRowMap = new Map(), wlOrderSig = '', wlView = [], wlRange = '', wlDragEnd = 0;
 const wlRowH = () => isMobile() ? 48 : 34;
 // 보이는 줄만 그리기 (전체 목록 수백 개여도 화면에 보이는 30~40줄만 DOM에 둠)
 function renderWatchlist() {
@@ -2669,7 +2669,7 @@ function wlRowHTML(w, i, st, l, mainSet) {
   const k = w.market + ':' + w.symbol, c = wlCells(wlPrices[k], w);
   const cur = w.market === st.market && w.symbol === st.symbol;
   const btn = l.auto ? `<button class="x st ${mainSet.has(k) ? 'on' : ''}" data-star="${k}" title="내 목록에 추가/빼기">${mainSet.has(k) ? '★' : '☆'}</button>` : `<button class="x" data-del="${k}" title="삭제">×</button>`;
-  return `<div class="wl-row ${cur ? 'cur' : ''}" data-k="${k}" style="top:${i * wlRowH()}px">
+  return `<div class="wl-row ${cur ? 'cur' : ''}${wlDrag && wlDrag.on && wlDrag.k === k ? ' dragsrc' : ''}" data-k="${k}" style="top:${i * wlRowH()}px">
     <span class="sn">${w.market === 'upbit' ? `<span class="s">${esc(wlBase(w))}</span><span class="m">${w.symbol.startsWith('KRW-') ? '원화' : esc(w.symbol.split('-')[0])}·업비트</span>` : `<span class="s">${esc(wlBase(w))}</span>${w.symbol.endsWith('USDT') ? '' : `<span class="m">${esc(w.symbol.replace(/^.*?(USDC|FDUSD|BTC|ETH|BNB)$/, '$1'))}</span>`}${w.market === 'spot' && !l.auto ? '<span class="m">현물</span>' : ''}`}</span>
     <span class="p">${c.p}</span><span class="a">${c.a}</span><span class="c">${c.r}</span><span class="v">${c.v}</span>${btn}</div>`;
 }
@@ -2803,6 +2803,75 @@ $('#wl').addEventListener('click', e => {
   const [m, s] = r.dataset.k.split(':');
   changeSymbol(m, s);
 });
+// 꾹 누르고(마우스는 그냥 누르고) 끌어서 순서 바꾸기
+let wlDrag = null;
+(() => {
+  const box = $('#wl');
+  const idxAt = y => { const virt = box.querySelector('.wl-virt'); if (!virt) return 0; const r = virt.getBoundingClientRect(); return Math.max(0, Math.min(wlView.length - 1, Math.floor((y - r.top) / wlRowH()))); };
+  const lineAt = i => { const virt = box.querySelector('.wl-virt'); if (!virt) return; const r = virt.getBoundingClientRect(), b = box.getBoundingClientRect(), d = wlDrag, h = wlRowH();
+    const y = r.top + (i > d.from ? i + 1 : i) * h; d.line.style.top = Math.max(b.top, Math.min(b.bottom, y)) - 1 + 'px'; d.line.style.left = b.left + 'px'; d.line.style.width = b.width + 'px'; };
+  const begin = () => {
+    const d = wlDrag; d.on = true; d.moved = true;
+    try { navigator.vibrate && navigator.vibrate(20); } catch {}
+    const row = wlRowMap.get(d.k), rr = row ? row.getBoundingClientRect() : { left: 0, top: d.y, width: 300, height: wlRowH() };
+    d.ghost = row ? row.cloneNode(true) : document.createElement('div');
+    d.ghost.className = 'wl-row wl-ghost'; Object.assign(d.ghost.style, { left: rr.left + 'px', width: rr.width + 'px', height: rr.height + 'px', top: rr.top + 'px' });
+    d.off = d.y - rr.top;
+    d.line = document.createElement('div'); d.line.className = 'wl-dropline';
+    $('#right').append(d.ghost, d.line);
+    d.to = d.from; lineAt(d.to);
+    if (row) row.classList.add('dragsrc');
+  };
+  const move = (x, y) => {
+    const d = wlDrag; d.lx = x; d.ly = y;
+    d.ghost.style.top = y - d.off + 'px';
+    d.to = idxAt(y); lineAt(d.to);
+  };
+  const autoScroll = () => {
+    const d = wlDrag; if (!d || !d.on) return;
+    const b = box.getBoundingClientRect(), edge = 40;
+    let v = 0; if (d.ly < b.top + edge) v = -(b.top + edge - d.ly) / 3; else if (d.ly > b.bottom - edge) v = (d.ly - (b.bottom - edge)) / 3;
+    if (v) { box.scrollTop += v; d.to = idxAt(d.ly); lineAt(d.to); }
+    d.raf = requestAnimationFrame(autoScroll);
+  };
+  const end = drop => {
+    const d = wlDrag; if (!d) return; wlDrag = null;
+    clearTimeout(d.t); cancelAnimationFrame(d.raf);
+    if (!d.on) return;
+    d.ghost.remove(); d.line.remove(); wlDragEnd = Date.now();
+    if (!drop || d.to === d.from) { wlPaint(true); return; }
+    const l = curList(); if (!l.editable) { wlPaint(true); return; }
+    const order = wlView.slice(), [it] = order.splice(d.from, 1); order.splice(d.to, 0, it);
+    l.items.splice(0, l.items.length, ...order); saveList(l);
+    if (wlSort[l.id] && wlSort[l.id].k) { wlSort[l.id] = {}; LS.set('wlSort', wlSort); }
+    const t = box.scrollTop; renderWatchlist(); box.scrollTop = t; wlPaint(true);
+  };
+  box.addEventListener('pointerdown', e => {
+    if (wlDrag || e.button !== 0) return;
+    const r = e.target.closest('.wl-row[data-k]'); if (!r || e.target.closest('button,[data-sort]')) return;
+    if (!curList().editable) return;
+    const from = wlView.findIndex(w => w.market + ':' + w.symbol === r.dataset.k); if (from < 0) return;
+    wlDrag = { k: r.dataset.k, from, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, mouse: e.pointerType === 'mouse', on: false, id: e.pointerId };
+    if (!wlDrag.mouse) wlDrag.t = setTimeout(() => { if (wlDrag && !wlDrag.on) { begin(); move(wlDrag.lx, wlDrag.ly); autoScroll(); } }, 400);
+  });
+  window.addEventListener('pointermove', e => {
+    const d = wlDrag; if (!d || e.pointerId !== d.id) return;
+    if (!d.on) {
+      const dist = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+      if (d.mouse) { if (dist > 6) { begin(); autoScroll(); } else return; }
+      else { if (dist > 8) { clearTimeout(d.t); wlDrag = null; } else { d.lx = e.clientX; d.ly = e.clientY; } return; }
+    }
+    move(e.clientX, e.clientY);
+  });
+  // 끄는 중엔 목록 스크롤 막기 (손가락)
+  box.addEventListener('touchmove', e => { if (wlDrag && wlDrag.on) { e.preventDefault(); const t = e.touches[0]; if (t) move(t.clientX, t.clientY); } }, { passive: false });
+  window.addEventListener('pointerup', e => { if (wlDrag && e.pointerId === wlDrag.id) end(true); });
+  window.addEventListener('pointercancel', e => { if (wlDrag && e.pointerId === wlDrag.id && !wlDrag.on) end(false); });
+  box.addEventListener('touchend', () => { if (wlDrag && wlDrag.on) end(true); });
+  box.addEventListener('contextmenu', e => { if (e.target.closest('.wl-row')) e.preventDefault(); });
+  // 끈 직후 클릭(종목 바뀜) 막기
+  box.addEventListener('click', e => { if (Date.now() - wlDragEnd < 300) { e.stopPropagation(); e.preventDefault(); } }, true);
+})();
 $('#wlAdd').onclick = () => {
   const st = activeCell().st, l = editList();
   if (l.items.some(w => w.market === st.market && w.symbol === st.symbol)) return toast('이미 있어요');
