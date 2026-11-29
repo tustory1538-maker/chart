@@ -725,7 +725,7 @@ class Cell {
     this.pchip.addEventListener('click', e => { e.stopPropagation(); this.chipAdd(); });
     this.el.appendChild(this.pchip);
     // 손가락을 시계 위로 옮겨서 떼면 알림 추가, 다른 데서 떼면 그냥 사라짐
-    this.cv.addEventListener('touchmove', e => { const t = e.touches[0]; if (!this.chipLive || !t) return; this.placePriceChip(t.clientY); this.chipX = t.clientX; this.chipY = t.clientY; }, { passive: true });
+    this.cv.addEventListener('pointermove', e => { if (!this.chipLive || e.pointerType === 'mouse') return; this.placePriceChip(e.clientY); this.chipX = e.clientX; this.chipY = e.clientY; }, true);
     const chipEnd = () => {
       if (!this.chipLive) return;
       const b = this.pchip.getBoundingClientRect(), x = this.chipX, y = this.chipY, pad = 14;
@@ -733,8 +733,8 @@ class Cell {
       if (on) { this.chipAdd(); return; }
       this.chipLive = false; clearTimeout(this.chipT); this.chipT = setTimeout(() => this.hidePriceChip(), 3000);
     };
-    this.cv.addEventListener('touchend', chipEnd, { passive: true });
-    this.cv.addEventListener('touchcancel', () => this.hidePriceChip(), { passive: true });
+    this.cv.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') chipEnd(); }, true);
+    this.cv.addEventListener('pointercancel', e => { if (e.pointerType !== 'mouse' && this.chipLive) { this.chipLive = false; clearTimeout(this.chipT); this.chipT = setTimeout(() => this.hidePriceChip(), 3000); } }, true);
     // 알림 가격선: 꾹 누르기(폰) / 우클릭(PC) → 수정·삭제 메뉴
     let alLP = null;
     const alLPoff = () => { if (alLP) { clearTimeout(alLP.t); alLP = null; } };
@@ -759,7 +759,7 @@ class Cell {
       const ev = { clientX: e.clientX, clientY: e.clientY };
       setTimeout(() => {
         if (Date.now() - lastOvRC <= 300) { if (rcOverlay && rcOverlay.cell === this) openDrawMenu(this, rcOverlay.id, ev); rcOverlay = null; }
-        else if (!R.on) { if (this.lastPT === 'touch') this.showPriceChip(ev.clientY); else openCtxMenu(this, ev); }
+        else if (!R.on) { if (this.lastPT && this.lastPT !== 'mouse') this.showPriceChip(ev.clientY); else openCtxMenu(this, ev); }
       }, 30);
     });
     // 분할 화면: 빈 곳을 두 번 클릭/탭하면 이 칸만 전체화면, 다시 두 번이면 분할로
