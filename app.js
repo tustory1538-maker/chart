@@ -2651,7 +2651,7 @@ function wlCells(p, w) {
   return { p: p.c, a: p.amt != null ? sg + trimNum(p.amt) : '', r: sg + (+p.chg).toFixed(2) + '%', v: p.qv != null ? (w && w.market === 'upbit' ? fmtKrw(p.qv) : fmtBig(p.qv)) : '', cls };
 }
 let wlRowMap = new Map(), wlOrderSig = '', wlView = [], wlRange = '', wlDragEnd = 0;
-const wlRowH = () => isMobile() ? 48 : 34;
+const wlRowH = () => isMobile() ? 42 : 34;
 // 보이는 줄만 그리기 (전체 목록 수백 개여도 화면에 보이는 30~40줄만 DOM에 둠)
 // 관심종목 퀵슬롯: '전'(선물 전체) 고정 + 내 목록 첫 글자
 function renderWlQuick() {
