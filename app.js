@@ -2144,7 +2144,13 @@ function toggleMaximize() {
   updateMobileBar();
   setTimeout(() => cells.forEach(c => { c.chart.resize(); c.fitPanes(); }), 30);
 }
-document.addEventListener('keydown', e => {
+// Alt 단축키는 캡처 단계에서 먼저 처리 — 캡처 확장 프로그램 등이 같은 키를 가로채지 않게
+window.addEventListener('keydown', e => {
+  if (!(e.altKey || ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyS')) || isTyping(e) || e.key === 'Alt') return;
+  e.stopPropagation(); onKey(e);
+}, true);
+document.addEventListener('keydown', onKey);
+function onKey(e) {
   if (isTyping(e)) return;
   const code = e.code, k = e.key, ctrl = e.ctrlKey || e.metaKey, pd = () => e.preventDefault();
   if (k === 'Escape') {
@@ -2195,7 +2201,7 @@ document.addEventListener('keydown', e => {
   if (k === '/') { pd(); openIndModal(); return; }
   if (/^[0-9]$/.test(k) || k === ',') { pd(); openTfInput(k === ',' ? '' : k); return; }
   if (/^[a-zA-Z]$/.test(k)) { pd(); openSymPanel(k.toUpperCase()); }
-});
+}
 // 숫자를 누르면 타임프레임 입력 (트뷰처럼): 5 → 5분, 60 → 1시간, 4h, 1d, 1w, 1M
 function parseTf(txt) {
   const m = String(txt).trim().match(/^(\d+)\s*([smhdwSMHDW]?)$/) || String(txt).trim().match(/^()([DWM])$/i);
