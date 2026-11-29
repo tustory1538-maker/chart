@@ -2202,7 +2202,7 @@ let indSel = null;
 function openIndModal() {
   closeMenus();
   const st = activeCell().st;
-  if (!indSel || (!st.main.includes(indSel) && !st.sub.includes(indSel))) indSel = st.sub.find(n => LEVEL_DEF[n]) || st.main[0] || st.sub[0] || null;
+  if (!indSel) indSel = st.sub.find(n => LEVEL_DEF[n]) || st.main[0] || st.sub[0] || null;
   renderIndList(); renderIndEdit();
   $('#indModal').classList.add('show');
 }
@@ -2213,10 +2213,24 @@ function renderIndList() {
     `<div class="t">메인 차트</div>${MAIN_INDS.map(n => item(n, st.main.includes(n))).join('')}
     <div class="t">보조 지표</div>${SUB_INDS.map(n => item(n, st.sub.includes(n))).join('')}`;
 }
+// 꺼진 지표 설정 보기용: 숨은 작은 차트에 잠깐 만들어서 파라미터·선 정보 읽기
+let protoChart = null;
+function protoInd(cell, n) {
+  try {
+    if (!protoChart) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:-9999px;top:0;width:200px;height:200px'; document.body.appendChild(d); protoChart = klinecharts.init(d); }
+    protoChart.removeIndicator({ name: n });
+    protoChart.createIndicator({ ...cell.indOpts(n), ...(MAIN_INDS.includes(n) ? { paneId: 'candle_pane' } : {}) }, MAIN_INDS.includes(n));
+    const ind = protoChart.getIndicators({ name: n })[0];
+    const out = ind && { calcParams: (ind.calcParams || []).slice(), figures: (ind.figures || []).slice() };
+    protoChart.removeIndicator({ name: n });
+    return out;
+  } catch { return null; }
+}
+const indOf = (cell, n) => n && (cell.chart.getIndicators({ name: n })[0] || protoInd(cell, n));
 function renderIndEdit() {
   const cell = activeCell(), box = $('#indEdit'), n = indSel;
-  const ind = n && cell.chart.getIndicators({ name: n })[0];
-  if (!ind) { box.innerHTML = `<div class="empty">왼쪽에서 지표를 체크해서 켜고,<br>이름을 눌러 설정을 바꿔요.</div>`; return; }
+  const ind = indOf(cell, n);
+  if (!ind) { box.innerHTML = ""; return; }
   const params = (ind.calcParams || []).slice();
   if (n === 'BGM') while (params.length < 4) params.push([1, 1, 0, 1][params.length]); // 예전에 저장된 설정엔 '신호 표시' 칸이 없음
   const lineFigs = (ind.figures || []).filter(f => f.type === 'line');
@@ -2261,9 +2275,7 @@ $('#indList').addEventListener('click', e => {
   }
   const it = e.target.closest('[data-n]');
   if (it) {
-    const n = it.dataset.n, list = MAIN_INDS.includes(n) ? st.main : st.sub;
-    if (!list.includes(n)) { list.push(n); saveLayout(); cell.applyIndicators(); }
-    indSel = n; renderIndList(); renderIndEdit();
+    indSel = it.dataset.n; renderIndList(); renderIndEdit();
   }
 });
 $('#indEdit').addEventListener('change', e => {
@@ -2292,7 +2304,7 @@ $('#indEdit').addEventListener('input', e => {
 });
 $('#indEdit').addEventListener('click', e => {
   const cell = activeCell(), n = indSel; if (!n) return;
-  const ind = cell.chart.getIndicators({ name: n })[0];
+  const ind = indOf(cell, n); if (!ind) return;
   const id = e.target.id;
   if (id === 'pAdd') { const p = [...ind.calcParams]; p.push(Math.round((p[p.length - 1] || 10) * 2)); cell.st.params[n] = p; }
   else if (id === 'pDel') { const p = [...ind.calcParams]; if (p.length > 1) p.pop(); cell.st.params[n] = p; }
