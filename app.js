@@ -730,7 +730,8 @@ class Cell {
       if (!this.chipLive) return;
       const b = this.pchip.getBoundingClientRect(), x = this.chipX, y = this.chipY, pad = 14;
       const on = x != null && x >= b.left - pad && x <= b.right + pad && y >= b.top - pad && y <= b.bottom + pad;
-      if (on) this.chipAdd(); else this.hidePriceChip();
+      if (on) { this.chipAdd(); return; }
+      this.chipLive = false; clearTimeout(this.chipT); this.chipT = setTimeout(() => this.hidePriceChip(), 3000);
     };
     this.cv.addEventListener('touchend', chipEnd, { passive: true });
     this.cv.addEventListener('touchcancel', () => this.hidePriceChip(), { passive: true });
