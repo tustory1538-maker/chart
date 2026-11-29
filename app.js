@@ -712,6 +712,19 @@ class Cell {
     } });
     this.el.addEventListener('pointerdown', () => setActive(this.idx), true);
     this.el.addEventListener('mouseleave', () => { if (L.sync.crosshair) cells.forEach(o => o !== this && o.chart.executeAction('onCrosshairChange', null)); });
+    this.cv.addEventListener('pointerdown', e => { this.lastPT = e.pointerType; if (!this.chipLive) this.hidePriceChip(); }, true);
+    // 폰에서 꾹 눌러 가격 보기: 메뉴 대신 오른쪽에 작은 '⏰ 알림' 칩 (손 떼고 3초 뒤 사라짐)
+    this.pchip = document.createElement('button'); this.pchip.className = 'pchip';
+    this.pchip.addEventListener('pointerdown', e => e.stopPropagation(), true);
+    this.pchip.addEventListener('click', e => {
+      e.stopPropagation(); const v = +this.pchip.dataset.v; this.hidePriceChip(); if (!v || R.on) return;
+      const st = this.st;
+      AL.list.unshift({ id: alUid(), created: Date.now(), on: true, market: st.market, symbol: st.symbol, tf: st.tf, kind: 'price', op: 'cross', tgt: { type: 'value', v }, freq: 'once', msg: '', sound: true });
+      alertsChanged(); toast(`${fmtPrice(v, this.pp)} 크로싱 알림 추가 ⏰ (선 꾹 → 수정·삭제)`); askNotifyPermission();
+    });
+    this.el.appendChild(this.pchip);
+    this.cv.addEventListener('touchmove', e => { if (this.chipLive && e.touches[0]) this.placePriceChip(e.touches[0].clientY); }, { passive: true });
+    this.cv.addEventListener('touchend', () => { if (!this.chipLive) return; this.chipLive = false; clearTimeout(this.chipT); this.chipT = setTimeout(() => this.hidePriceChip(), 3000); }, { passive: true });
     // 알림 가격선: 꾹 누르기(폰) / 우클릭(PC) → 수정·삭제 메뉴
     let alLP = null;
     const alLPoff = () => { if (alLP) { clearTimeout(alLP.t); alLP = null; } };
@@ -736,7 +749,7 @@ class Cell {
       const ev = { clientX: e.clientX, clientY: e.clientY };
       setTimeout(() => {
         if (Date.now() - lastOvRC <= 300) { if (rcOverlay && rcOverlay.cell === this) openDrawMenu(this, rcOverlay.id, ev); rcOverlay = null; }
-        else if (!R.on) openCtxMenu(this, ev);
+        else if (!R.on) { if (this.lastPT === 'touch') this.showPriceChip(ev.clientY); else openCtxMenu(this, ev); }
       }, 30);
     });
     // 분할 화면: 빈 곳을 두 번 클릭/탭하면 이 칸만 전체화면, 다시 두 번이면 분할로
@@ -1060,6 +1073,21 @@ class Cell {
       }
     }
   }
+  placePriceChip(clientY) {
+    const r = this.cv.getBoundingClientRect(), y = clientY - r.top;
+    const pt = this.chart.convertFromPixel([{ x: 10, y }], { paneId: 'candle_pane' })[0];
+    if (!pt || pt.value == null || isNaN(pt.value)) return;
+    const v = +(+pt.value).toFixed(this.pp);
+    this.pchip.dataset.v = v; this.pchip.textContent = '⏰ ' + fmtPrice(v, this.pp);
+    const er = this.el.getBoundingClientRect();
+    this.pchip.style.top = Math.max(4, clientY - er.top - 16) + 'px';
+  }
+  showPriceChip(clientY) {
+    clearTimeout(this.chipT); this.chipLive = true;
+    try { getSelection().removeAllRanges(); } catch {}
+    this.placePriceChip(clientY); this.pchip.classList.add('show');
+  }
+  hidePriceChip() { clearTimeout(this.chipT); this.chipLive = false; this.pchip.classList.remove('show'); }
   cancelDrawing() { this.drawings().filter(o => o.currentStep !== -1).forEach(o => this.chart.removeOverlay({ id: o.id })); }
 
   // 지표
@@ -1615,7 +1643,10 @@ function placePosition(cell, clientX, clientY, touch) {
   const span = isFinite(hi - lo) && hi > lo ? hi - lo : Math.abs(pt.value) * 0.02;
   const ms = cell.ms, idx = Math.round(pt.dataIndex ?? (list.length - 1));
   const ts = pt.timestamp ?? (list[Math.min(idx, list.length - 1)].timestamp + (idx - list.length + 1) * ms);
-  const bars = Math.max(8, Math.round((to - from) / 5)), entry = pt.value, sl = span * 0.1, tp = span * 0.2, d = name === 'longPosition' ? 1 : -1;
+  const bars = Math.max(8, Math.round((to - from) / 5)), entry = pt.value, d = name === 'longPosition' ? 1 : -1;
+  // 손절폭: 화면 높이의 15% 이상, 손가락으로 잡기 쉽게 최소 60px (폰 80px) · 목표 = 손절 × 2
+  const yE = clientY - r.top, pxV = px => { const q = ch.convertFromPixel([{ x: clientX - r.left, y: yE + px }], { paneId: 'candle_pane' })[0]; return q && q.value != null ? Math.abs(q.value - entry) : 0; };
+  const sl = Math.max(span * 0.15, pxV(touch ? 80 : 60)), tp = sl * 2;
   const tR = ts + bars * ms;
   const id = cell.createDrawing(name, { opts: { points: [{ timestamp: ts, value: entry }, { timestamp: tR, value: entry + d * tp }, { timestamp: tR, value: entry - d * sl }, { timestamp: tR, value: entry }], onDrawEnd: null } });
   cell.saveDrawings(); setActiveTool(null);
