@@ -2087,6 +2087,28 @@ function snapshot() {
     toast('차트 이미지를 저장했어요');
   } catch { toast('이미지 저장 실패'); }
 }
+// Ctrl+Shift+S: 차트 화면 전체(분할 포함) 캡처 → 클립보드
+function captureCharts() {
+  const g = $('#grid'), gr = g.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const bg = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#131722';
+  const vis = cells.filter(c => c.el.offsetParent && c.el.getBoundingClientRect().width > 0);
+  vis.forEach(c => { try { c.chart.getChartStore().setCrosshair({ x: -9999, y: -9999, paneId: 'candle_pane' }, { notInvalidate: false }); c.chart.getChartStore().setCrosshair(); } catch {} });
+  const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const blob = frame().then(() => Promise.all(vis.map(c => new Promise(res => {
+    const img = new Image(); img.onload = () => res({ c, img }); img.onerror = () => res(null);
+    img.src = c.chart.getConvertPictureUrl(true, 'png', bg);
+  })))).then(list => new Promise(res => {
+    const cv = document.createElement('canvas'); cv.width = Math.round(gr.width * dpr); cv.height = Math.round(gr.height * dpr);
+    const ctx = cv.getContext('2d'); ctx.fillStyle = bg; ctx.fillRect(0, 0, cv.width, cv.height);
+    for (const it of list) { if (!it) continue; const r = it.c.cv.getBoundingClientRect(); ctx.drawImage(it.img, (r.left - gr.left) * dpr, (r.top - gr.top) * dpr, r.width * dpr, r.height * dpr); }
+    cv.toBlob(res, 'image/png');
+  }));
+  const save = () => blob.then(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `chart_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('차트 캡처 저장됨'); });
+  try {
+    if (!navigator.clipboard || !window.ClipboardItem) throw 0;
+    navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => toast('차트 캡처 복사됨 📋'), save);
+  } catch { save(); }
+}
 function toggleMaximize() {
   if (cells.length < 2) return;
   const g = $('#grid'); g.classList.toggle('max');
@@ -2115,6 +2137,7 @@ document.addEventListener('keydown', e => {
     c.saveDrawings(); return;
   }
   if (ctrl && e.altKey && code === 'KeyH') { pd(); toggleHide(); return; }
+  if (ctrl && e.shiftKey && !e.altKey && code === 'KeyS') { pd(); captureCharts(); return; }
   if (e.altKey && !ctrl) {
     if (e.shiftKey && ALT_SHIFT_KEYS[code]) { pd(); startTool(ALT_SHIFT_KEYS[code]); return; }
     if (!e.shiftKey && ALT_KEYS[code]) { pd(); startTool(ALT_KEYS[code]); return; }
