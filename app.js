@@ -1078,9 +1078,9 @@ class Cell {
     const pt = this.chart.convertFromPixel([{ x: 10, y }], { paneId: 'candle_pane' })[0];
     if (!pt || pt.value == null || isNaN(pt.value)) return;
     const v = +(+pt.value).toFixed(this.pp);
-    this.pchip.dataset.v = v; this.pchip.textContent = '⏰ ' + fmtPrice(v, this.pp);
+    this.pchip.dataset.v = v; this.pchip.textContent = '⏰'; this.pchip.title = fmtPrice(v, this.pp) + ' 알림';
     const er = this.el.getBoundingClientRect();
-    this.pchip.style.top = Math.max(4, clientY - er.top - 16) + 'px';
+    this.pchip.style.top = Math.max(4, clientY - er.top - 12) + 'px';
   }
   showPriceChip(clientY) {
     clearTimeout(this.chipT); this.chipLive = true;
