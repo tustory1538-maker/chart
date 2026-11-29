@@ -712,9 +712,23 @@ class Cell {
     } });
     this.el.addEventListener('pointerdown', () => setActive(this.idx), true);
     this.el.addEventListener('mouseleave', () => { if (L.sync.crosshair) cells.forEach(o => o !== this && o.chart.executeAction('onCrosshairChange', null)); });
+    // 알림 가격선: 꾹 누르기(폰) / 우클릭(PC) → 수정·삭제 메뉴
+    let alLP = null;
+    const alLPoff = () => { if (alLP) { clearTimeout(alLP.t); alLP = null; } };
+    this.cv.addEventListener('pointerdown', e => {
+      alLPoff(); if (e.pointerType === 'mouse' || activeTool || pendingPos) return;
+      const hit = alertLineAt(this, e.clientY, 18); if (!hit) return;
+      const ev = { clientX: e.clientX, clientY: e.clientY };
+      alLP = { x: e.clientX, y: e.clientY, t: setTimeout(() => { alLP = null; this.alLPAt = Date.now(); try { navigator.vibrate && navigator.vibrate(25); } catch {} openAlertLineMenu(this, hit, ev); }, 550) };
+    }, true);
+    this.cv.addEventListener('pointermove', e => { if (alLP && Math.hypot(e.clientX - alLP.x, e.clientY - alLP.y) > 10) alLPoff(); }, true);
+    this.cv.addEventListener('pointerup', alLPoff, true);
+    this.cv.addEventListener('pointercancel', alLPoff, true);
     this.cv.addEventListener('contextmenu', e => {
       e.preventDefault();
+      if (Date.now() - (this.alLPAt || 0) < 1500) return; // 꾹 누르기로 이미 메뉴 띄움
       if (Date.now() - (this.noCtx || 0) < 600) return; // 방금 우클릭으로 측정을 지움
+      if (!activeTool && !R.on) { const hit = alertLineAt(this, e.clientY, e.pointerType === 'touch' ? 18 : 6); if (hit) { lastOvRC = 0; openAlertLineMenu(this, hit, { clientX: e.clientX, clientY: e.clientY }); return; } }
       // 도구를 들고 있거나 그리는 중이면 우클릭 = 취소
       const drawingNow = activeTool || cells.some(c => c.drawings().some(o => o.currentStep !== -1)) || this.chart.getOverlays({ groupId: 'measure' }).some(o => o.currentStep !== -1);
       if (drawingNow) { cancelDrawing(); this.chart.removeOverlay({ groupId: 'measure' }); rcOverlay = null; toast('그리기 취소', 1000); return; }
@@ -1037,6 +1051,7 @@ class Cell {
           styles: { text: { backgroundColor: '#ff9800', borderColor: '#ff9800', color: '#000000' } },
           onPressedMoveEnd: e => {
             const al = AL.list.find(x => x.id === a.id), nv = +(+e.overlay.points[0].value).toFixed(this.pp); if (!al) return;
+            if ((which === 'v' ? al.tgt.v : al.tgt[which]) === nv) return; // 안 움직였음 (꾹 누르기 등)
             if (which === 'v') al.tgt.v = nv; else al.tgt[which] = nv;
             delete AL.rt[al.id]; alertsChanged(); toast(`알림 가격 → ${fmtPrice(nv, this.pp)}`);
           },
@@ -3320,6 +3335,43 @@ $('#ctxMenu').addEventListener('click', e => {
   } else if (r.dataset.cx === 'dlg') openAlertModal({ price });
   else { L.wlOpen = true; setRTab('al'); saveLayout(); applyWl(); if (isMobile()) setView('watch'); }
 });
+
+// 알림 가격선 찾기 / 메뉴
+function alertLineAt(cell, clientY, tol) {
+  const r = cell.cv.getBoundingClientRect(), y = clientY - r.top;
+  let best = null;
+  for (const o of cell.chart.getOverlays({ groupId: 'alert' })) {
+    const p = o.points[0]; if (!p) continue;
+    const c = cell.chart.convertToPixel({ timestamp: p.timestamp, value: p.value }, { paneId: 'candle_pane' });
+    if (!c || c.y == null) continue;
+    const d = Math.abs(c.y - y);
+    if (d <= tol && (!best || d < best.d)) best = { d, aid: o.extendData?.aid, which: o.extendData?.which, v: p.value };
+  }
+  return best && best.aid ? best : null;
+}
+function openAlertLineMenu(cell, hit, ev) {
+  const a = AL.list.find(x => x.id === hit.aid); if (!a) return;
+  closeMenus();
+  const m = $('#ctxMenu');
+  m.innerHTML = `<div class="t">⏰ ${esc(a.msg || describeAlert(a))}</div>
+    <div class="row" data-am="edit">✏️ 알림 수정…</div>
+    <div class="row" data-am="off">⏸ 알림 끄기</div>
+    <div class="hr"></div><div class="row" data-am="del" style="color:var(--down)">🗑 알림 삭제</div>
+    <div class="row" data-am="x" style="color:var(--muted)">취소</div>`;
+  m.dataset.aid = a.id;
+  m.classList.add('show');
+  m.style.left = Math.max(6, Math.min(ev.clientX, innerWidth - m.offsetWidth - 6)) + 'px';
+  m.style.top = Math.max(6, Math.min(ev.clientY, innerHeight - m.offsetHeight - 6)) + 'px';
+}
+$('#ctxMenu').addEventListener('click', e => {
+  const r = e.target.closest('[data-am]'); if (!r) return;
+  e.stopPropagation(); closeMenus();
+  const a = AL.list.find(x => x.id === $('#ctxMenu').dataset.aid); if (!a) return;
+  const act = r.dataset.am;
+  if (act === 'edit') openAlertModal({ edit: a });
+  else if (act === 'off') { a.on = false; alertsChanged(); toast('알림 껐어요 (알림 목록에서 다시 켤 수 있어요)'); }
+  else if (act === 'del') { AL.list = AL.list.filter(x => x !== a); delete AL.rt[a.id]; alertsChanged(); toast('알림 삭제했어요 🗑'); }
+}, true);
 
 // 차트 위 알림 가격선 (끌어서 가격 바꾸기)
 klinecharts.registerOverlay({
