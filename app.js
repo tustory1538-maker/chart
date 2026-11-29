@@ -672,7 +672,7 @@ function haBar(b, p) {
   return { ...b, open: o, close: c, high: Math.max(b.high, o, c), low: Math.min(b.low, o, c) };
 }
 function haSeries(list) { const out = []; let p = null; for (const b of list) { p = haBar(b, p); out.push(p); } return out; }
-const isHA = () => L && L.settings.chartType === 'heikin_ashi';
+const isHA = () => { const c = cells && cells.length && activeCell(); return c ? c.isHA() : L && L.settings.chartType === 'heikin_ashi'; };
 
 // ───────── 작도 되돌리기 (Ctrl+Z / Ctrl+Y) ─────────
 // 작도를 보여줄 타임프레임 (트뷰 '표시' 탭): 분·시간·일·주·월 단위로 켜고 끄기
@@ -918,6 +918,7 @@ class Cell {
           callback(type === 'init' ? self.haInit(data) : self.haOlder(data), { forward: data.length >= batchSize(symbol.market, tf), backward: false });
           if (type === 'forward' && self.syncTarget != null) { const t = self.syncTarget; setTimeout(() => { syncing = true; try { self.applyTimeTarget(t); } finally { syncing = false; } }, 0); }
           if (type === 'init') self.afterInit(data);
+          if (type === 'init' && self.restoreTs != null) { const t = self.restoreTs; self.restoreTs = null; setTimeout(() => { syncing = true; try { self.applyTimeTarget(t); } finally { syncing = false; } }, 0); }
         } catch (e) { if (tok === self.token()) { toast('데이터 로드 실패: ' + e.message, 4000); callback([], false); } }
       },
       subscribeBar({ symbol, period, callback }) {
@@ -979,10 +980,12 @@ class Cell {
   }
   get st() { return L.cells[this.idx]; }
   // 하이킨아시: 처음 받은 데이터는 통째로, 실시간 봉은 직전 봉 기준으로 변환 (원래 가격은 lastBar에 그대로)
-  haInit(list) { this.haMode = isHA(); if (!isHA()) return list; const out = haSeries(list); this.haCur = out[out.length - 1] || null; this.haPrev = out[out.length - 2] || null; return out; }
-  haOlder(list) { return isHA() ? haSeries(list) : list; }
+  ctype() { return this.st.chartType || L.settings.chartType; }
+  isHA() { return this.ctype() === 'heikin_ashi'; }
+  haInit(list) { this.haMode = this.isHA(); if (!this.isHA()) return list; const out = haSeries(list); this.haCur = out[out.length - 1] || null; this.haPrev = out[out.length - 2] || null; return out; }
+  haOlder(list) { return this.isHA() ? haSeries(list) : list; }
   haLive(bar) {
-    if (!isHA()) return bar;
+    if (!this.isHA()) return bar;
     if (this.haCur && bar.timestamp < this.haCur.timestamp) return null;
     if (this.haCur && bar.timestamp > this.haCur.timestamp) this.haPrev = this.haCur;
     return (this.haCur = haBar(bar, this.haPrev));
@@ -1374,7 +1377,12 @@ class Cell {
   }
   applyStyles() {
     const s = L.settings, ch = this.chart;
-    if (this.haMode != null && this.haMode !== isHA()) { this.haMode = isHA(); this.haCur = this.haPrev = null; ch.resetData(); } // 하이킨아시 켜고 끌 땐 데이터 다시 받기
+    if (this.haMode != null && this.haMode !== this.isHA()) { // 하이킨아시 켜고 끌 땐 데이터 다시 받기 — 보던 자리 유지
+      this.haMode = this.isHA(); this.haCur = this.haPrev = null;
+      const list = ch.getDataList(), diff = ch.getChartStore().getLastBarRightSideDiffBarCount();
+      this.restoreTs = list.length && diff < 0 ? list[Math.max(0, Math.floor(list.length - 1 + diff))].timestamp + this.ms - 1 : null;
+      ch.resetData();
+    }
     ch.setStyles(s.theme);
     const many = GRIDS[L.grid] >= 4;
     const rule = v => v === 'auto' ? (many ? 'follow_cross' : 'always') : v;
@@ -1384,7 +1392,7 @@ class Cell {
     const tc = s.textColor ? { color: s.textColor } : {};
     ch.setStyles({
       candle: {
-        type: s.chartType === 'heikin_ashi' ? 'candle_solid' : s.chartType,
+        type: this.isHA() ? 'candle_solid' : this.ctype(),
         bar: {
           compareRule: s.compareRule,
           upColor: s.bodyUp, downColor: s.bodyDown, noChangeColor: s.bodyUp,
@@ -1424,7 +1432,7 @@ class Cell {
       const list = this.chart.getDataList(), last = list[list.length - 1] || k;
       let base = this.open24;
       if (!base) { const t = last.timestamp - 864e5; base = (list.find(b => b.timestamp >= t) || list[0] || last).open; }
-      const px = isHA() && this.lastBar ? this.lastBar.close : last.close; // 하이킨아시여도 현재가는 실제 가격
+      const px = this.isHA() && this.lastBar ? this.lastBar.close : last.close; // 하이킨아시여도 현재가는 실제 가격
       const d = px - base, col = d >= 0 ? up : dn;
       return [{ title: '', value: { text: f(px), color: col } }, { title: '', value: { text: chgText(d, base), color: col } }];
     }
@@ -1503,6 +1511,7 @@ function updatePrice() {
 }
 function updateTopBar() {
   const st = activeCell().st;
+  try { updateTypeBtn(); } catch {}
   $('#symBtn').innerHTML = `${esc(st.symbol)}<small>${MARKETS[st.market].badge} ▾</small>`;
   document.querySelectorAll('#tfs button').forEach(b => b.classList.toggle('on', b.dataset.tf === st.tf));
   updatePrice();
@@ -2439,7 +2448,14 @@ function renderSetModal() {
   }).join('');
   if (setTab === 'data') bindDataTab();
 }
-function setVal(k, v) { L.settings[k] = v; applySettings(); }
+function setVal(k, v) { if (k === 'chartType') return setChartType(v); L.settings[k] = v; applySettings(); }
+function setChartType(v) {
+  cells.forEach(c => { if (!c.st.chartType) c.st.chartType = L.settings.chartType; });
+  const targets = L.sync.ctype !== false ? cells : [activeCell()];
+  targets.forEach(c => { c.st.chartType = v; c.applyStyles(); });
+  if (L.sync.ctype !== false) L.settings.chartType = v;
+  saveLayout(); updateTypeBtn();
+}
 $('#setTabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (t) { setTab = t.dataset.tab; renderSetModal(); } });
 $('#setBody').addEventListener('change', e => {
   const t = e.target, k = t.dataset.k; if (!k) return;
@@ -2490,7 +2506,7 @@ const TYPE_ICON = {
 const typeFavs = () => LS.get('typeFav', []);
 function renderTypeMenu() {
   const opts = SET_TABS[0].items[0].opts, fav = typeFavs();
-  $('#typeMenu').innerHTML = `<div class="t">차트 종류 <span class="m">☆ = 위쪽 바에 고정</span></div>` + opts.map(([v, l]) => `<div class="row ${L.settings.chartType === v ? 'cur' : ''}" data-type="${v}"><span class="fi">${TYPE_ICON[v]}</span><span style="flex:1">${l}</span><button class="tfav ${fav.includes(v) ? 'on' : ''}" data-fav="${v}" title="위쪽 바에 고정">${fav.includes(v) ? '★' : '☆'}</button></div>`).join('');
+  $('#typeMenu').innerHTML = `<div class="t">차트 종류 <span class="m">☆ = 위쪽 바에 고정</span></div>` + opts.map(([v, l]) => `<div class="row ${activeCell().ctype() === v ? 'cur' : ''}" data-type="${v}"><span class="fi">${TYPE_ICON[v]}</span><span style="flex:1">${l}</span><button class="tfav ${fav.includes(v) ? 'on' : ''}" data-fav="${v}" title="위쪽 바에 고정">${fav.includes(v) ? '★' : '☆'}</button></div>`).join('');
 }
 $('#typeMenu').addEventListener('click', e => {
   const f = e.target.closest('[data-fav]');
@@ -2498,9 +2514,9 @@ $('#typeMenu').addEventListener('click', e => {
   const r = e.target.closest('[data-type]'); if (!r) return; setVal('chartType', r.dataset.type); updateTypeBtn(); closeMenus();
 });
 function updateTypeBtn() {
-  $('#btnType').innerHTML = TYPE_ICON[L.settings.chartType] || TYPE_ICON.candle_solid;
+  $('#btnType').innerHTML = TYPE_ICON[activeCell().ctype()] || TYPE_ICON.candle_solid;
   const opts = SET_TABS[0].items[0].opts, fav = opts.filter(([v]) => typeFavs().includes(v));
-  $('#typeFavs').innerHTML = fav.map(([v, l]) => `<button data-ft="${v}" class="${L.settings.chartType === v ? 'on' : ''}" title="${esc(l)}">${TYPE_ICON[v]}</button>`).join('');
+  $('#typeFavs').innerHTML = fav.map(([v, l]) => `<button data-ft="${v}" class="${activeCell().ctype() === v ? 'on' : ''}" title="${esc(l)}">${TYPE_ICON[v]}</button>`).join('');
 }
 $('#typeFavs').addEventListener('click', e => { const b = e.target.closest('[data-ft]'); if (b) { setVal('chartType', b.dataset.ft); updateTypeBtn(); } });
 
@@ -2578,6 +2594,7 @@ function renderGridMenu() {
     <label>종목 같이 바꾸기 <input type="checkbox" data-sync="symbol" ${L.sync.symbol ? 'checked' : ''}></label>
     <label>타임프레임 같이 바꾸기 <input type="checkbox" data-sync="tf" ${L.sync.tf ? 'checked' : ''}></label>
     <label>십자선 같이 움직이기 <input type="checkbox" data-sync="crosshair" ${L.sync.crosshair ? 'checked' : ''}></label>
+    <label>차트 종류 같이 바꾸기 <input type="checkbox" data-sync="ctype" ${L.sync.ctype !== false ? 'checked' : ''}></label>
     <label>시간(스크롤) 같이 움직이기 <input type="checkbox" data-sync="time" ${L.sync.time ? 'checked' : ''}></label>`;
 }
 $('#gridMenu').addEventListener('click', e => {
