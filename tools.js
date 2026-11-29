@@ -1002,6 +1002,10 @@ const positionTV = (name, isLong) => {
       const tUp = tp.y < yE, sUp = sl.y < yE;
       const boxes = [box(yE, tp.y, hexA(tOk ? G : Rd, 0.2)), box(yE, sl.y, hexA(sOk ? Rd : G, 0.2)),
         { ...ln({ x, y: yE }, { x: x + w, y: yE }, { color: '#9598a1', size: 1 }), ignoreEvent: ev }];
+      // 끄는 중인 가격대를 차트 끝까지 연한 점선으로
+      const dg = (window.TOOL_CTX || {}).posDrag;
+      if (dg && dg.pts === o.points && c[dg.i] && dg.i > 0)
+        boxes.push({ type: 'line', ignoreEvent: true, attrs: { coordinates: [{ x: 0, y: c[dg.i].y }, { x: bounding.width, y: c[dg.i].y }] }, styles: { style: 'dashed', dashedValue: [4, 4], color: 'rgba(209,212,220,0.45)', size: 1 } });
       const showLbl = OPT(o, 'alwaysLbl', false) || sel || o.currentStep !== -1;
       if (!showLbl) return boxes;
       const tLines = compact ? [`${sgn(pct(entry, tp.v))}%`] : [`목표: ${fmtPx(chart, tp.v)} (${sgn(pct(entry, tp.v))}%) ${ticks(tp.v - entry)}, 금액: ${tAmt.toFixed(2)}`];
@@ -1014,6 +1018,7 @@ const positionTV = (name, isLong) => {
     },
     performEventPressedMove: ({ points, performPointIndex: i, performPoint: pt }) => {
       const R = points[3];
+      if (window.TOOL_CTX) window.TOOL_CTX.posDrag = { pts: points, i };
       if (i === 0) { if (R) pt.value = R.value; return; }                       // 왼쪽 네모: 옆으로만
       if (i === 1) { sameX(pt, R); clamp(pt, points[0].value, true); return; }   // 목표: 오른쪽 모서리에서 위아래
       if (i === 2) { sameX(pt, R); clamp(pt, points[0].value, false); return; }  // 손절: 오른쪽 모서리에서 위아래

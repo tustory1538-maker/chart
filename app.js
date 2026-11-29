@@ -1722,6 +1722,11 @@ $('#dbSw').innerHTML = SWATCHES.map(c => `<span class="sw" data-c="${c}" style="
 // 차트 내부 선택 상태 지우기 (폰에서 빈 곳 탭 했을 때 점 손잡이도 같이 사라지게)
 function clearChartSel(cell) { try { cell.chart.getChartStore().setClickOverlayInfo({ paneId: '', overlay: null, figureType: 'none', figureIndex: -1, figure: null }, () => {}, () => {}); } catch {} }
 // 선택이 바뀌면 롱/숏 라벨(선택했을 때만 보임)을 다시 그림
+// 롱/숏 손잡이 놓으면 가격 점선 지우기
+['pointerup', 'pointercancel'].forEach(t => window.addEventListener(t, () => {
+  const d = TOOL_CTX.posDrag; if (!d) return; TOOL_CTX.posDrag = null;
+  setTimeout(() => cells.forEach(c => c.drawings().forEach(o => { if (/Position$/.test(o.name)) c.chart.overrideOverlay({ id: o.id, extendData: { ...o.extendData } }); })), 0);
+}, true));
 function setSelId(id) {
   const prev = TOOL_CTX.selId; if (prev === id) return;
   TOOL_CTX.selId = id;
