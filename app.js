@@ -704,6 +704,8 @@ class Cell {
     this.el.addEventListener('mouseleave', crossOff);
     this.el.addEventListener('touchend', crossOff, { passive: true });
     this.el.addEventListener('touchcancel', crossOff, { passive: true });
+    this.chart.subscribeAction('onScroll', () => this.syncTime());
+    this.chart.subscribeAction('onZoom', () => this.syncTime());
     this.chart.subscribeAction('onCrosshairChange', c => { this.crosshair = c; if (c && c.x != null) this.crossOn = true; this.syncCrosshair(c); });
     this.chart.setFormatter({ formatExtendText: ({ data }) => {
       if (R.on || !data || !L.settings.countdown) return '';
@@ -891,6 +893,7 @@ class Cell {
           else if (type === 'forward') data = await fetchKlines(symbol.market, symbol.ticker, tf, { endTime: timestamp - 1 });
           if (tok !== self.token()) return;
           callback(type === 'init' ? self.haInit(data) : self.haOlder(data), { forward: data.length >= batchSize(symbol.market, tf), backward: false });
+          if (type === 'forward' && self.syncTarget != null) { const t = self.syncTarget; setTimeout(() => { syncing = true; try { self.applyTimeTarget(t); } finally { syncing = false; } }, 0); }
           if (type === 'init') self.afterInit(data);
         } catch (e) { if (tok === self.token()) { toast('데이터 로드 실패: ' + e.message, 4000); callback([], false); } }
       },
@@ -1420,6 +1423,28 @@ class Cell {
 
 
   // 십자선 동기화 (같은 시간 위치)
+  // 분할 화면 시간 같이 움직이기: 오른쪽 끝 시각을 다른 칸에 맞춤
+  syncTime() {
+    if (syncing || !L.sync.time || cells.length < 2 || R.on) return;
+    if (this.syncRaf) return;
+    this.syncRaf = requestAnimationFrame(() => {
+      this.syncRaf = 0;
+      const list = this.chart.getDataList(); if (!list.length) return;
+      const diff = this.chart.getChartStore().getLastBarRightSideDiffBarCount();
+      const live = diff >= 0;
+      const tsEnd = live ? null : list[Math.max(0, Math.min(list.length - 1, Math.floor(list.length - 1 + diff)))].timestamp + this.ms - 1;
+      syncing = true;
+      try { for (const o of cells) if (o !== this) o.applyTimeTarget(tsEnd); } finally { syncing = false; }
+    });
+  }
+  applyTimeTarget(tsEnd) {
+    const ch = this.chart, list = ch.getDataList(); if (!list.length) return;
+    if (tsEnd == null) { this.syncTarget = null; if (ch.getChartStore().getLastBarRightSideDiffBarCount() < 0) ch.scrollToRealTime(); return; }
+    let lo = 0, hi = list.length - 1, idx = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (list[m].timestamp <= tsEnd) { idx = m; lo = m + 1; } else hi = m - 1; }
+    this.syncTarget = idx < 0 ? tsEnd : null; // 아직 안 불러온 옛날이면 불러온 뒤 다시 맞춤
+    ch.scrollToDataIndex(Math.max(0, idx));
+  }
   syncCrosshair(c) {
     if (syncing || !L.sync.crosshair || cells.length < 2 || c.x == null) return;
     const pt = this.chart.convertFromPixel([{ x: c.x }], { paneId: 'candle_pane' })[0];
@@ -2520,7 +2545,7 @@ function renderGridMenu() {
     <label>종목 같이 바꾸기 <input type="checkbox" data-sync="symbol" ${L.sync.symbol ? 'checked' : ''}></label>
     <label>타임프레임 같이 바꾸기 <input type="checkbox" data-sync="tf" ${L.sync.tf ? 'checked' : ''}></label>
     <label>십자선 같이 움직이기 <input type="checkbox" data-sync="crosshair" ${L.sync.crosshair ? 'checked' : ''}></label>
-    <div class="t">차트를 클릭하면 그 칸이 선택돼요 (파란 테두리)</div>`;
+    <label>시간(스크롤) 같이 움직이기 <input type="checkbox" data-sync="time" ${L.sync.time ? 'checked' : ''}></label>`;
 }
 $('#gridMenu').addEventListener('click', e => {
   const g = e.target.closest('[data-g]');
