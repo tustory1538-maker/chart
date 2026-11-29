@@ -289,7 +289,14 @@
   body.mobile #rtabs button{padding:12px 0;font-size:14px}
   body.mobile .al-b button{font-size:18px;padding:4px 9px}
 
-  #wlPick{font-weight:700;font-size:13px;padding:3px 6px;margin-left:-6px}
+  #wlPick{font-weight:700;font-size:13px;padding:3px 6px;margin-left:-6px;width:104px;flex:none;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #wlQuick{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:0 6px}
+  #wlQuick::-webkit-scrollbar{display:none}
+  #wlQuick button{flex:none;width:28px;height:28px;border-radius:50%;padding:0;border:1px solid var(--line);background:var(--panel2);color:var(--muted);font-size:12px;font-weight:700;line-height:26px;text-align:center}
+  #wlQuick button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  #wlAdd{flex:none}
+  body.mobile #wlPick{width:118px;font-size:15px}
+  body.mobile #wlQuick button{width:32px;height:32px;line-height:30px;font-size:14px}
   #wlMenu .row .m{margin-left:12px}
   .wl-head span{white-space:nowrap}
   .wl-head [data-sort]{cursor:pointer;user-select:none} .wl-head [data-sort]:hover{color:var(--text)} .wl-head [data-sort].on{color:var(--accent)}
@@ -413,7 +420,7 @@
   </div>
   <div id="right">
     <div id="rtabs"><button data-rt="wl">관심종목</button><button data-rt="al">알림 <span id="alCnt"></span></button></div>
-    <div id="wlPane" class="rpane"><h3><button id="wlPick" title="목록 바꾸기 · 새 목록">관심종목 ▾</button> <button id="wlAdd" title="현재 종목 추가 (Alt+W)">＋ 추가</button></h3>
+    <div id="wlPane" class="rpane"><h3><button id="wlPick" title="목록 바꾸기 · 새 목록">관심종목 ▾</button><div id="wlQuick"></div><button id="wlAdd" title="현재 종목 추가 (Alt+W)">＋ 추가</button></h3>
     <div id="wl"></div></div>
     <div id="alPane" class="rpane" style="display:none"></div>
   </div>

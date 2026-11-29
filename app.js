@@ -2653,10 +2653,21 @@ function wlCells(p, w) {
 let wlRowMap = new Map(), wlOrderSig = '', wlView = [], wlRange = '', wlDragEnd = 0;
 const wlRowH = () => isMobile() ? 48 : 34;
 // 보이는 줄만 그리기 (전체 목록 수백 개여도 화면에 보이는 30~40줄만 DOM에 둠)
+// 관심종목 퀵슬롯: '전'(선물 전체) 고정 + 내 목록 첫 글자
+function renderWlQuick() {
+  const ids = ['all:futures', ...myLists().map(l => l.id)];
+  const sig = ids.map(id => id + '=' + (listById(id)?.name || '')).join('|') + '#' + wlCur;
+  const q = $('#wlQuick'); if (!q || q.dataset.sig === sig) return; q.dataset.sig = sig;
+  q.innerHTML = ids.map(id => { const l = listById(id); if (!l) return ''; const ch = id === 'all:futures' ? '전' : ([...(l.name || '?').trim()][0] || '?');
+    return `<button data-q="${esc(id)}" class="${id === wlCur ? 'on' : ''}" title="${esc(l.name)}">${esc(ch)}</button>`; }).join('');
+  const on = q.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+$('#wlQuick').addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (!b) return; e.stopPropagation(); if (b.dataset.q !== wlCur) setWlCur(b.dataset.q); });
 function renderWatchlist() {
   const l = curList(), s = wlSort[l.id] || {};
   wlView = viewItems();
   $('#wlPick').innerHTML = `${esc(l.name)} <span class="m">${l.items.length}</span> ▾`;
+  renderWlQuick();
   $('#wlAdd').style.display = l.auto ? 'none' : '';
   const hd = (k, t) => `<span data-sort="${k}" class="${s.k === k ? 'on' : ''}">${t}${s.k === k ? (s.d > 0 ? ' ▲' : ' ▼') : ''}</span>`;
   $('#wl').innerHTML = wlView.length
