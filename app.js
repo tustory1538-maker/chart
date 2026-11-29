@@ -844,7 +844,12 @@ class Cell {
       if (e.button !== 1) return;
       e.preventDefault();
       const o = this.hoverOv && this.chart.getOverlays({ id: this.hoverOv })[0];
-      if (!o || o.groupId !== DRAW_GROUP || o.lock) return;
+      if (!o || o.groupId !== DRAW_GROUP) {
+        const hit = alertLineAt(this, e.clientY, 6);
+        if (hit) { AL.list = AL.list.filter(x => x.id !== hit.aid); delete AL.rt[hit.aid]; alertsChanged(); toast('알림 삭제했어요 🗑'); }
+        return;
+      }
+      if (o.lock) return;
       if (e.ctrlKey || e.metaKey) { if (hideFibLevelAt(this, o, e)) return; }
       this.chart.removeOverlay({ id: o.id }); this.hoverOv = null;
     }, true);
@@ -2057,10 +2062,9 @@ function wlNav(dir) {
   if (!list.length) return toast('관심종목이 비어 있어요');
   const st = activeCell().st, cur = list.findIndex(w => w.market === st.market && w.symbol === st.symbol);
   const i = dir === 'first' ? 0 : dir === 'last' ? list.length - 1 : cur < 0 ? (dir > 0 ? 0 : list.length - 1) : cur + dir;
-  if (i < 0 || i >= list.length) return toast(i < 0 ? '첫 종목이에요' : '마지막 종목이에요', 1200);
-  if (i === cur) return;
-  const w = list[i]; changeSymbol(w.market, w.symbol);
-  wlScrollTo(i);
+  const j = (i + list.length) % list.length; if (j === cur) return;
+  const w = list[j]; changeSymbol(w.market, w.symbol);
+  wlScrollTo(j);
 }
 // 차트 라이브러리의 방향키 동작보다 먼저 가로채기
 window.addEventListener('keydown', e => {
@@ -2138,6 +2142,12 @@ document.addEventListener('keydown', e => {
   }
   if (ctrl && e.altKey && code === 'KeyH') { pd(); toggleHide(); return; }
   if (ctrl && e.shiftKey && !e.altKey && code === 'KeyS') { pd(); captureCharts(); return; }
+  if (ctrl && !e.shiftKey && !e.altKey && code === 'KeyD') {
+    pd(); const st = activeCell().st, l = editList();
+    if (l.items.some(w => w.market === st.market && w.symbol === st.symbol)) toast(`이미 ${l.name}에 있어요`, 1200);
+    else { toggleWatch(st.market, st.symbol); toast(`${l.name}에 추가 ★`, 1200); }
+    return;
+  }
   if (e.altKey && !ctrl) {
     if (e.shiftKey && ALT_SHIFT_KEYS[code]) { pd(); startTool(ALT_SHIFT_KEYS[code]); return; }
     if (!e.shiftKey && ALT_KEYS[code]) { pd(); startTool(ALT_KEYS[code]); return; }
