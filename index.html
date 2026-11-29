@@ -169,6 +169,9 @@
   #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#000c;color:#fff;padding:8px 14px;border-radius:6px;z-index:99;opacity:0;transition:opacity .2s;pointer-events:none}
   #toast.show{opacity:1}
   #app{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-user-select:none;user-select:none}
+  #app,.menu,.sheet,#alPops,#toast,#dbar{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  .modal{-webkit-touch-callout:none}
+  input,textarea,[contenteditable]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
   html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
   input,select{-webkit-user-select:auto;user-select:auto}
   @media (pointer:coarse){ #left .more{opacity:1;width:12px} #left button.tb{height:38px} }

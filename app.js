@@ -3351,7 +3351,7 @@ function alertLineAt(cell, clientY, tol) {
 }
 function openAlertLineMenu(cell, hit, ev) {
   const a = AL.list.find(x => x.id === hit.aid); if (!a) return;
-  closeMenus();
+  closeMenus(); try { getSelection().removeAllRanges(); } catch {}
   const m = $('#ctxMenu');
   m.innerHTML = `<div class="t">⏰ ${esc(a.msg || describeAlert(a))}</div>
     <div class="row" data-am="edit">✏️ 알림 수정…</div>
