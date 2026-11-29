@@ -3054,10 +3054,14 @@ function fireAlert(a, bar) {
   AL.log.unshift({ t: a.lf, id: a.id, market: a.market, symbol: a.symbol, tf: a.tf, text, price });
   AL.log = AL.log.slice(0, 60); LS.set('alertLog', AL.log);
   if (!alertsDevice()) return;
-  if (a.sound !== false) beep();
-  try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch {}
+  // 백그라운드면 시스템 알림을 제일 먼저 — 소리/진동은 알림 자체 것을 써서 배너와 동시에
+  const bg = document.hidden || !document.hasFocus();
+  if (bg) sysNotify(`⏰ ${symLabel(a)}`, `${text}\n가격 ${price}`, a.id + ':' + a.lf);
+  if (!document.hidden) {
+    if (a.sound !== false) beep();
+    try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch {}
+  }
   showAlertPop(a, text, price);
-  if (document.hidden || !document.hasFocus()) sysNotify(`⏰ ${symLabel(a)}`, `${text}\n가격 ${price}`, a.id + ':' + a.lf);
 }
 
 // ── 소리 · 팝업 · 시스템 알림 ──
@@ -3077,11 +3081,13 @@ function beep() {
     });
   } catch {}
 }
+let swReg = null;
+if (navigator.serviceWorker) navigator.serviceWorker.ready.then(r => { swReg = r; }).catch(() => {});
 async function sysNotify(title, body, tag) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   try {
-    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
-    if (reg) { await reg.showNotification(title, { body, tag, renotify: true, icon: 'icon-192.png', badge: 'badge-96.png', vibrate: [200, 100, 200, 100, 200], silent: false, timestamp: Date.now() }); return; }
+    const reg = swReg || (navigator.serviceWorker && await navigator.serviceWorker.getRegistration());
+    if (reg) { await reg.showNotification(title, { body, tag, renotify: true, icon: 'icon-192.png', badge: 'badge-96.png', vibrate: [200, 100, 200, 100, 200], silent: false, timestamp: Date.now(), requireInteraction: false }); return; }
   } catch {}
   try { new Notification(title, { body, tag, icon: 'icon-192.png' }); } catch {}
 }
