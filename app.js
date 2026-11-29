@@ -3626,3 +3626,9 @@ window.__startTool = startTool; window.__wl = { setWlPrice, renderWatchlist, aut
 window.__cells = () => cells; window.__L = () => L; window.__sync = Sync;
 Object.defineProperty(window, '__chart', { get: () => activeCell().chart });
 })();
+
+// 폰은 세로 고정(매니페스트), 태블릿은 회전 허용
+try {
+  if (Math.min(screen.width, screen.height) >= 600 && screen.orientation && screen.orientation.lock)
+    screen.orientation.lock('any').catch(() => {});
+} catch {}
