@@ -725,7 +725,9 @@ class Cell {
     this.pchip.addEventListener('click', e => { e.stopPropagation(); this.chipAdd(); });
     this.el.appendChild(this.pchip);
     // 손가락을 시계 위로 옮겨서 떼면 알림 추가, 다른 데서 떼면 그냥 사라짐
-    this.cv.addEventListener('pointermove', e => { if (!this.chipLive || e.pointerType === 'mouse') return; this.placePriceChip(e.clientY); this.chipX = e.clientX; this.chipY = e.clientY; }, true);
+    const chipMove = (x, y) => { if (!this.chipLive) return; this.placePriceChip(y); this.chipX = x; this.chipY = y; };
+    this.cv.addEventListener('touchmove', e => { const t = e.touches[0]; if (t) chipMove(t.clientX, t.clientY); }, { passive: true });
+    this.cv.addEventListener('pointermove', e => { if (e.pointerType === 'pen') chipMove(e.clientX, e.clientY); }, true);
     const chipEnd = () => {
       if (!this.chipLive) return;
       const b = this.pchip.getBoundingClientRect(), x = this.chipX, y = this.chipY, pad = 14;
@@ -733,8 +735,9 @@ class Cell {
       if (on) { this.chipAdd(); return; }
       this.chipLive = false; clearTimeout(this.chipT); this.chipT = setTimeout(() => this.hidePriceChip(), 3000);
     };
-    this.cv.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') chipEnd(); }, true);
-    this.cv.addEventListener('pointercancel', e => { if (e.pointerType !== 'mouse' && this.chipLive) { this.chipLive = false; clearTimeout(this.chipT); this.chipT = setTimeout(() => this.hidePriceChip(), 3000); } }, true);
+    this.cv.addEventListener('touchend', chipEnd, { passive: true });
+    this.cv.addEventListener('touchcancel', chipEnd, { passive: true });
+    this.cv.addEventListener('pointerup', e => { if (e.pointerType === 'pen') chipEnd(); }, true);
     // 알림 가격선: 꾹 누르기(폰) / 우클릭(PC) → 수정·삭제 메뉴
     let alLP = null;
     const alLPoff = () => { if (alLP) { clearTimeout(alLP.t); alLP = null; } };
