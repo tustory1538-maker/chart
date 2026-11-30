@@ -260,6 +260,25 @@ const HL_TF = { '1m': ['1m', 1], '3m': ['3m', 1], '5m': ['5m', 1], '15m': ['15m'
 const HL_ALIAS = { XYZ100: 'NAS100' };
 const HL_NAMES = { XYZ100: '나스닥100', SP500: 'S&P500', JP225: '니케이225', KR200: '코스피200', NIFTY: '인도 니프티50', IBOV: '브라질 보베스파', DXY: '달러인덱스', VIX: 'VIX 변동성', GOLD: '금', SILVER: '은', PLATINUM: '백금', PALLADIUM: '팔라듐', COPPER: '구리', ALUMINIUM: '알루미늄', CL: 'WTI 원유', BRENTOIL: '브렌트유', NATGAS: '천연가스', URANIUM: '우라늄', CORN: '옥수수', WHEAT: '밀', EUR: '유로/달러', JPY: '달러/엔', GBP: '파운드/달러', KRW: '달러/원', SMSN: '삼성전자', SKHX: 'SK하이닉스', HYUNDAI: '현대차', EWY: '한국 ETF', EWJ: '일본 ETF', TSLA: '테슬라', NVDA: '엔비디아', AAPL: '애플', MSFT: '마이크로소프트', GOOGL: '구글', AMZN: '아마존', META: '메타', AMD: 'AMD', NFLX: '넷플릭스', TSM: 'TSMC', PLTR: '팔란티어', COIN: '코인베이스', MSTR: '스트래티지', INTC: '인텔', MU: '마이크론' };
 const hlShow = s => HL_ALIAS[s] || s;
+// 해외 목록 분류: 거래소 공식 분류(지수·원자재·환율·주식·비상장) + ETF·국내주식은 따로
+const HL_KR = new Set(['SMSN', 'SKHX', 'SKHY', 'HYUNDAI']);
+const HL_ETF = new Set(['DRAM', 'EWJ', 'EWT', 'EWY', 'EWZ', 'KORU', 'KSTR', 'LYTE', 'MAGS', 'MUU', 'NCLD', 'SMH', 'SNXX', 'SOXL', 'SOXS', 'TLT', 'TQQQ', 'URNM', 'XBI', 'XLE', 'QQQ', 'SPY', 'IWM', 'GLD', 'SLV', 'USO']);
+const HL_GROUPS = [['idx', '지수'], ['cmd', '원자재'], ['fx', '환율'], ['etf', 'ETF'], ['kr', '국내주식'], ['stk', '해외주식'], ['pre', '비상장']];
+let hlCats = (LS.get('hlCats', null) || {}).map || { XYZ100: 'indices', SP500: 'indices', JP225: 'indices', KR200: 'indices', NIFTY: 'indices', VIX: 'indices', GOLD: 'commodities', SILVER: 'commodities', CL: 'commodities', BRENTOIL: 'commodities', NATGAS: 'commodities', COPPER: 'commodities', DXY: 'fx', EUR: 'fx', JPY: 'fx', GBP: 'fx', KRW: 'fx' };
+function loadHlCats() {
+  const c = LS.get('hlCats', null); if (c && Date.now() - c.t < 864e5) return;
+  hlPost({ type: 'perpConciseAnnotations' }).then(a => {
+    const map = {}; for (const [n, o] of a || []) if (n.startsWith(HL_DEX + ':') && o && o.category) map[n.slice(HL_DEX.length + 1)] = o.category;
+    if (Object.keys(map).length) { hlCats = map; LS.set('hlCats', { t: Date.now(), map }); if (wlCur === 'all:hl') renderWatchlist(); }
+  }).catch(() => {});
+}
+function hlCatOf(sym) {
+  if (HL_KR.has(sym)) return 'kr';
+  if (HL_ETF.has(sym)) return 'etf';
+  const c = hlCats[sym];
+  return c === 'indices' ? 'idx' : c === 'commodities' ? 'cmd' : c === 'fx' ? 'fx' : c === 'preipo' ? 'pre' : 'stk';
+}
+let hlFold = LS.get('hlFold', {});
 const symShow = (market, s) => market === 'hl' ? hlShow(s) : s;
 function hlPost(body) {
   return fetch(MARKETS.hl.rest, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -2208,13 +2227,13 @@ const isTyping = e => { const t = (e.target.tagName || '').toLowerCase(); return
 const overlayOpen = () => !!document.querySelector('.modal.show') || $('#symPanel').classList.contains('show') || $('#tfInput').classList.contains('show');
 // 관심종목 넘기기: ↓·Space 다음, ↑·Shift+Space 이전, Home/End 처음/끝
 function wlNav(dir) {
-  const list = viewItems();
+  const list = wlDisplay(viewItems()).filter(w => !w.hdr);
   if (!list.length) return toast('관심종목이 비어 있어요');
   const st = activeCell().st, cur = list.findIndex(w => w.market === st.market && w.symbol === st.symbol);
   const i = dir === 'first' ? 0 : dir === 'last' ? list.length - 1 : cur < 0 ? (dir > 0 ? 0 : list.length - 1) : cur + dir;
   const j = (i + list.length) % list.length; if (j === cur) return;
   const w = list[j]; changeSymbol(w.market, w.symbol);
-  wlScrollTo(j);
+  wlScrollTo(Math.max(0, wlView.findIndex(x => !x.hdr && x.market === w.market && x.symbol === w.symbol)));
 }
 // 차트 라이브러리의 방향키 동작보다 먼저 가로채기
 window.addEventListener('keydown', e => {
@@ -2824,6 +2843,7 @@ async function loadAutoList(id, force) {
   if (!force && autoItems[id] && autoItems[id].length) return;
   if (!force && ck && Date.now() - ck.t < 6 * 36e5 && !MOCK) { autoItems[id] = ck.list.map(s => ({ market: m, symbol: s })); if (wlCur === id) { renderWatchlist(); connectWatchlist(); } }
   if (m === 'hl') {
+    loadHlCats();
     try {
       const list = await loadTickers('hl');
       list.forEach(x => setWlPrice('hl:' + x.s, x.p, hlPrev[x.s], x.chg, hlPrev[x.s] ? +(x.p - hlPrev[x.s]).toFixed(decimalsOf(x.p)) : null, x.qv, true));
@@ -2881,9 +2901,16 @@ function renderWlQuick() {
   const on = q.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 $('#wlQuick').addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (!b) return; e.stopPropagation(); if (b.dataset.q !== wlCur) setWlCur(b.dataset.q); });
+function wlDisplay(items) {
+  if (curList().id !== 'all:hl') return items;
+  const g = {}; for (const w of items) (g[hlCatOf(w.symbol)] = g[hlCatOf(w.symbol)] || []).push(w);
+  const out = [];
+  for (const [k, name] of HL_GROUPS) { const arr = g[k]; if (!arr) continue; out.push({ hdr: k, name, n: arr.length }); if (!hlFold[k]) out.push(...arr); }
+  return out;
+}
 function renderWatchlist() {
   const l = curList(), s = wlSort[l.id] || {};
-  wlView = viewItems();
+  wlView = wlDisplay(viewItems());
   $('#wlPick').innerHTML = `${esc(l.name)} <span class="m">${l.items.length}</span> ▾`;
   renderWlQuick();
   $('#wlAdd').style.display = l.auto ? 'none' : '';
@@ -2891,10 +2918,11 @@ function renderWatchlist() {
   $('#wl').innerHTML = wlView.length
     ? `<div class="wl-head">${hd('name', '종목')}${hd('price', '현재가')}<span class="a">등락</span>${hd('chg', '등락률')}${hd('vol', '거래대금')}<span></span></div><div class="wl-virt" style="height:${wlView.length * wlRowH()}px"></div>`
     : `<div style="padding:14px;color:var(--muted)">${l.auto ? '불러오는 중…' : '종목 검색창에서 ☆를 누르거나, 위 ＋ 추가로 넣어요'}</div>`;
-  wlOrderSig = wlView.map(w => w.symbol).join(',');
+  wlOrderSig = viewItems().map(w => w.symbol).join(',');
   wlRange = ''; wlPaint(true);
 }
 function wlRowHTML(w, i, st, l, mainSet) {
+  if (w.hdr) return `<div class="wl-row wl-hdr" data-hdr="${w.hdr}" style="top:${i * wlRowH()}px"><span>${hlFold[w.hdr] ? '▸' : '▾'} ${esc(w.name)} <span class="m">${w.n}</span></span></div>`;
   const k = w.market + ':' + w.symbol, c = wlCells(wlPrices[k], w);
   const cur = w.market === st.market && w.symbol === st.symbol;
   const btn = l.auto ? `<button class="x st ${mainSet.has(k) ? 'on' : ''}" data-star="${k}" title="내 목록에 추가/빼기">${mainSet.has(k) ? '★' : '☆'}</button>` : `<button class="x" data-del="${k}" title="삭제">×</button>`;
@@ -3029,6 +3057,8 @@ function toggleWatch(market, symbol, list = editList()) {
 let wlRaf = 0;
 function scheduleWlRender() { if (!wlRaf) wlRaf = requestAnimationFrame(() => { wlRaf = 0; renderWatchlist(); }); }
 $('#wl').addEventListener('click', e => {
+  const hh = e.target.closest('[data-hdr]');
+  if (hh) { const k = hh.dataset.hdr; hlFold[k] = !hlFold[k]; LS.set('hlFold', hlFold); const t = $('#wl').scrollTop; renderWatchlist(); $('#wl').scrollTop = t; wlPaint(true); return; }
   const hs = e.target.closest('[data-sort]');
   if (hs) { // 같은 칸을 누를 때마다: 정렬 → 반대로 → 정렬 해제
     const id = curList().id, k = hs.dataset.sort, s = wlSort[id] || {}, def = k === 'name' ? 1 : -1;
