@@ -469,11 +469,12 @@ function calcIchi(list, p) {
 function ichiDraw({ ctx, indicator, xAxis, yAxis, bounding }) {
   const res = indicator.result || [], n = res.length, fA = indicator._fA || [], fB = indicator._fB || [];
   const lines = (indicator.styles && indicator.styles.lines) || [];
-  const cA = (lines[3] && lines[3].color) || '#A5D6A7', cB = (lines[4] && lines[4].color) || '#EF9A9A';
+  const hidA = !!(lines[3] && lines[3].orig), hidB = !!(lines[4] && lines[4].orig);
+  const cA = (lines[3] && (lines[3].orig || lines[3].color)) || '#A5D6A7', cB = (lines[4] && (lines[4].orig || lines[4].color)) || '#EF9A9A';
   const SA = i => i < n ? res[i] && res[i].spanA : fA[i - n], SB = i => i < n ? res[i] && res[i].spanB : fB[i - n];
   const from = Math.max(0, Math.floor(xAxis.convertFromPixel(0)) - 1), to = Math.min(n + fA.length - 1, Math.ceil(xAxis.convertFromPixel(bounding.width)) + 1);
   const upF = hexA(cA, 0.22), dnF = hexA(cB, 0.22);
-  for (let i = from; i < to; i++) {
+  for (let i = from; i < to && !(hidA && hidB); i++) {
     const a0 = SA(i), b0 = SB(i), a1 = SA(i + 1), b1 = SB(i + 1);
     if (a0 == null || b0 == null || a1 == null || b1 == null) continue;
     const x0 = xAxis.convertToPixel(i), x1 = xAxis.convertToPixel(i + 1);
@@ -486,7 +487,7 @@ function ichiDraw({ ctx, indicator, xAxis, yAxis, bounding }) {
   // 미래 구간 선행스팬 선
   const fut = (get, col, size) => { ctx.strokeStyle = col; ctx.lineWidth = size || 1; ctx.beginPath(); let on = false;
     for (let i = Math.max(n - 1, from); i <= to; i++) { const v = get(i); if (v == null) { on = false; continue; } const x = xAxis.convertToPixel(i), y = yAxis.convertToPixel(v); on ? ctx.lineTo(x, y) : ctx.moveTo(x, y); on = true; } ctx.stroke(); };
-  if (fA.length) { fut(SA, cA, lines[3] && lines[3].size); fut(SB, cB, lines[4] && lines[4].size); }
+  if (fA.length) { if (!hidA) fut(SA, cA, lines[3] && lines[3].size); if (!hidB) fut(SB, cB, lines[4] && lines[4].size); }
   return false;
 }
 registerIndicator({
@@ -1318,7 +1319,10 @@ class Cell {
     if (ls.length || def.length) {
       const base = this.chart.getStyles().indicator.lines;
       const len = Math.max(ls.length, def.length);
-      o.styles = { lines: Array.from({ length: Math.max(len, def.length) }, (_, i) => ({ ...(base[i % base.length]), ...(def[i] || {}), ...(ls[i] || {}) })) };
+      o.styles = { lines: Array.from({ length: Math.max(len, def.length) }, (_, i) => {
+        const x = { ...(base[i % base.length]), ...(def[i] || {}), ...(ls[i] || {}), style: 'solid' };
+        if (x.hide) { x.orig = x.color; x.color = 'rgba(0,0,0,0)'; } delete x.hide; return x;
+      }) };
     }
     if (n === 'ICHI') o.precision = this.pp;
     if (n === 'NWE') {
@@ -1507,7 +1511,7 @@ class Cell {
   }
   levelsOf(n) {
     const lv = this.st.levels[n];
-    return Object.assign({ show: !!LEVEL_DEF[n], vals: LEVEL_DEF[n] || [], color: '#787b86', dashed: true, fill: true }, lv || {});
+    return Object.assign({ show: !!LEVEL_DEF[n], vals: LEVEL_DEF[n] || [], color: '#787b86', dashed: false, fill: true }, lv || {});
   }
   drawLevels(n, ctx, bounding, yAxis) {
     const lv = this.levelsOf(n);
@@ -2484,7 +2488,7 @@ function renderIndEdit() {
       ${VAR_PARAMS.includes(n) ? `<button id="pAdd" title="기간 추가">＋</button><button id="pDel" title="마지막 기간 삭제">－</button>` : ''}</div>` : ''}
     ${lineFigs.length ? `<div class="sec">선 스타일</div>${lineFigs.map((f, i) => {
       const s = { ...base[i % base.length], ...((IND_LINE_DEF[n] || [])[i] || {}), ...(cur[i] || {}) };
-      return `<div class="ln"><span>${esc((f.title || f.key).replace(/[:：]\s*$/, ''))}</span>
+      return `<div class="ln"><label style="display:flex;gap:6px;align-items:center;flex:1"><input type="checkbox" data-lh="${i}" ${s.hide ? '' : 'checked'}><span>${esc((f.title || f.key).replace(/[:：]\s*$/, ''))}</span></label>
         <input type="color" data-lc="${i}" value="${s.color.startsWith('#') ? s.color.slice(0, 7) : '#2962ff'}">
         <select data-lw="${i}">${[1, 2, 3, 4].map(w => `<option value="${w}" ${+s.size === w ? 'selected' : ''}>${w}px</option>`).join('')}</select></div>`;
     }).join('')}` : ''}
@@ -2522,6 +2526,10 @@ $('#indEdit').addEventListener('change', e => {
     const arr = [...$('#indEdit').querySelectorAll('[data-pi]')].map(x => x.type === 'checkbox' ? (x.checked ? 1 : 0) : +x.value).filter(v => !isNaN(v) && v >= 0);
     if (arr.length) cell.st.params[n] = arr;
     saveLayout(); cell.refreshIndicator(n); renderIndEdit();
+  } else if (t.dataset.lh != null) {
+    const i = +t.dataset.lh; cell.st.indStyles[n] = cell.st.indStyles[n] || [];
+    cell.st.indStyles[n][i] = { ...(cell.st.indStyles[n][i] || {}), hide: !t.checked };
+    saveLayout(); cell.refreshIndicator(n);
   } else if (t.dataset.lw != null) {
     const i = +t.dataset.lw; cell.st.indStyles[n] = cell.st.indStyles[n] || [];
     cell.st.indStyles[n][i] = { ...(cell.st.indStyles[n][i] || {}), size: +t.value };
