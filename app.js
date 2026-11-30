@@ -269,7 +269,7 @@ function loadHlCats() {
   const c = LS.get('hlCats', null); if (c && Date.now() - c.t < 864e5) return;
   hlPost({ type: 'perpConciseAnnotations' }).then(a => {
     const map = {}; for (const [n, o] of a || []) if (n.startsWith(HL_DEX + ':') && o && o.category) map[n.slice(HL_DEX.length + 1)] = o.category;
-    if (Object.keys(map).length) { hlCats = map; LS.set('hlCats', { t: Date.now(), map }); if (wlCur === 'all:hl') renderWatchlist(); }
+    if (Object.keys(map).length) { hlCats = map; LS.set('hlCats', { t: Date.now(), map }); if (AUTO_LISTS[wlCur] && AUTO_LISTS[wlCur].market === 'hl') renderWatchlist(); }
   }).catch(() => {});
 }
 function hlCatOf(sym) {
@@ -2814,14 +2814,16 @@ document.addEventListener('pointerdown', e => {
 // ───────── 관심종목 (여러 목록 · 바이낸스 전체 목록 · 정렬) ─────────
 const wlPrices = {};
 let wlSockets = [], wlSockSig = '';
-const AUTO_LISTS = { 'all:futures': { name: '바이낸스 선물 전체', market: 'futures' }, 'all:hl': { name: '해외 지수·원자재·주식', market: 'hl' }, 'all:spot': { name: '바이낸스 현물 전체 (USDT)', market: 'spot' } };
+const AUTO_LISTS = { 'all:futures': { name: '바이낸스 선물 전체', market: 'futures' }, 'all:hl': { name: '해외 전체', market: 'hl' } };
+for (const [k, n] of HL_GROUPS) AUTO_LISTS['hl:' + k] = { name: '해외 ' + n, market: 'hl', cat: k, short: n };
+AUTO_LISTS['all:spot'] = { name: '바이낸스 현물 전체 (USDT)', market: 'spot' };
 let wlLists = LS.get('watchlists', []); if (!Array.isArray(wlLists)) wlLists = [];
 let wlCur = LS.get('wlCur', 'main');
 let wlSort = LS.get('wlSort', {}); if (!wlSort || typeof wlSort !== 'object') wlSort = {};
 const autoItems = {};
 function listById(id) {
   if (id === 'main') return { id, name: '관심종목', items: watchlist, editable: true };
-  if (AUTO_LISTS[id]) return { id, name: AUTO_LISTS[id].name, items: autoItems[id] || [], auto: true };
+  if (AUTO_LISTS[id]) { const a = AUTO_LISTS[id]; return { id, name: a.name, items: a.cat ? (autoItems['all:hl'] || []).filter(w => hlCatOf(w.symbol) === a.cat) : autoItems[id] || [], auto: true }; }
   const l = wlLists.find(x => x.id === id); return l ? { ...l, editable: true } : null;
 }
 function curList() { return listById(wlCur) || listById('main'); }
@@ -2839,6 +2841,7 @@ function setWlCur(id) {
 }
 // 바이낸스 전체: 지금 거래 중인 USDT 종목 (24시간 시세에서 최근 하루 안에 거래된 것만)
 async function loadAutoList(id, force) {
+  if (AUTO_LISTS[id].cat) { await loadAutoList('all:hl', force); if (wlCur === id) { renderWatchlist(); connectWatchlist(); } return; }
   const m = AUTO_LISTS[id].market, ck = LS.get('wlAll:' + m, null);
   if (!force && autoItems[id] && autoItems[id].length) return;
   if (!force && ck && Date.now() - ck.t < 6 * 36e5 && !MOCK) { autoItems[id] = ck.list.map(s => ({ market: m, symbol: s })); if (wlCur === id) { renderWatchlist(); connectWatchlist(); } }
@@ -2897,7 +2900,7 @@ function renderWlQuick() {
   const sig = ids.map(id => id + '=' + (listById(id)?.name || '')).join('|') + '#' + wlCur;
   const q = $('#wlQuick'); if (!q || q.dataset.sig === sig) return; q.dataset.sig = sig;
   q.innerHTML = ids.map(id => { const l = listById(id); if (!l) return ''; const ch = id === 'all:futures' ? '전' : id === 'all:hl' ? '해' : ([...(l.name || '?').trim()][0] || '?');
-    return `<button data-q="${esc(id)}" class="${id === wlCur ? 'on' : ''}" title="${esc(l.name)}">${esc(ch)}</button>`; }).join('');
+    return `<button data-q="${esc(id)}" class="${id === wlCur || (id === 'all:hl' && AUTO_LISTS[wlCur] && AUTO_LISTS[wlCur].cat) ? 'on' : ''}" title="${esc(l.name)}">${esc(ch)}</button>`; }).join('');
   const on = q.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 $('#wlQuick').addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (!b) return; e.stopPropagation(); if (b.dataset.q !== wlCur) setWlCur(b.dataset.q); });
@@ -3180,7 +3183,7 @@ function renderWlMenu() {
   const row = (id, name, n) => `<div class="row ${id === wlCur ? 'cur' : ''}" data-wl="${id}"><span>${esc(name)}</span><span class="m">${n}</span></div>`;
   const cur = curList();
   $('#wlMenu').innerHTML = `<div class="t">내 목록</div>${row('main', '관심종목', watchlist.length)}${wlLists.map(l => row(l.id, l.name, l.items.length)).join('')}
-    <div class="t">자동 목록</div>${Object.entries(AUTO_LISTS).map(([id, a]) => row(id, a.name, (autoItems[id] || []).length || '')).join('')}
+    <div class="t">자동 목록</div>${Object.entries(AUTO_LISTS).map(([id, a]) => { if (!a.cat) return row(id, a.name, (autoItems[id] || []).length || ''); const n = listById(id).items.length; return n || !autoItems['all:hl'] ? row(id, '　└ ' + a.short, n || '') : ''; }).join('')}
     <div class="hr"></div><div class="row" data-wla="new">＋ 새 목록 만들기</div>
     ${cur.editable && cur.id !== 'main' ? `<div class="row" data-wla="rename">✎ 이름 바꾸기</div><div class="row" data-wla="del" style="color:var(--down)">🗑 이 목록 삭제</div>` : ''}
     ${cur.auto ? `<div class="row" data-wla="reload">↻ 종목 목록 새로 받기</div>` : ''}`;
