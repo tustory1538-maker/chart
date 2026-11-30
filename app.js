@@ -14,7 +14,8 @@ const MOCK = new URLSearchParams(location.search).has('mock');
 const MARKETS = {
   futures: { rest: 'https://fapi.binance.com/fapi/v1', ws: 'wss://fstream.binance.com/market', badge: '선물' },
   spot:    { rest: 'https://api.binance.com/api/v3',  ws: 'wss://stream.binance.com:9443', badge: '현물' },
-  upbit:   { rest: 'https://api.upbit.com/v1',        ws: 'wss://api.upbit.com/websocket/v1', badge: '업비트' }
+  upbit:   { rest: 'https://api.upbit.com/v1',        ws: 'wss://api.upbit.com/websocket/v1', badge: '업비트' },
+  hl:      { rest: 'https://api.hyperliquid.xyz/info', ws: 'wss://api.hyperliquid.xyz/ws', badge: '해외' }
 };
 const TFS = {
   '1m':[{type:'minute',span:1},6e4], '3m':[{type:'minute',span:3},18e4], '5m':[{type:'minute',span:5},3e5],
@@ -157,6 +158,7 @@ const toBar = k => ({ timestamp: k[0], open: +k[1], high: +k[2], low: +k[3], clo
 async function fetchKlines(market, symbol, tf, { startTime, endTime, limit = LIMIT } = {}) {
   if (MOCK) return mockKlines(symbol, tf, { startTime, endTime, limit: market === 'upbit' ? Math.min(limit, batchSize(market, tf)) : limit });
   if (market === 'upbit') return upbitKlines(symbol, tf, { startTime, endTime });
+  if (market === 'hl') return hlKlines(symbol, tf, { startTime, endTime, limit });
   const q = new URLSearchParams({ symbol, interval: tf, limit });
   if (startTime != null) q.set('startTime', startTime);
   if (endTime != null) q.set('endTime', endTime);
@@ -165,7 +167,7 @@ async function fetchKlines(market, symbol, tf, { startTime, endTime, limit = LIM
   return (await r.json()).map(toBar);
 }
 // 한 번에 받는 봉 개수 (이보다 적게 오면 더 이전/이후 데이터가 없다는 뜻)
-function batchSize(market, tf) { return market === 'upbit' ? Math.floor(200 / (UPBIT_TF[tf] ? UPBIT_TF[tf][1] : 1)) - 1 : LIMIT; }
+function batchSize(market, tf) { return market === 'hl' ? 1 : market === 'upbit' ? Math.floor(200 / (UPBIT_TF[tf] ? UPBIT_TF[tf][1] : 1)) - 1 : LIMIT; }
 
 // ───────── 업비트 ─────────
 // 브라우저에서 부르는 업비트 REST는 약 10초에 1번으로 제한돼서, 과거 캔들만 REST로 아껴 받고
@@ -251,9 +253,80 @@ async function upbitMarkets() {
   return list;
 }
 const infoCache = {};
+// ───────── 하이퍼리퀴드 (해외 지수·원자재·주식 무기한, trade.xyz) ─────────
+const HL_DEX = 'xyz';
+const hlCoin = s => HL_DEX + ':' + s;
+const HL_TF = { '1m': ['1m', 1], '3m': ['3m', 1], '5m': ['5m', 1], '15m': ['15m', 1], '30m': ['30m', 1], '1h': ['1h', 1], '2h': ['2h', 1], '4h': ['4h', 1], '6h': ['2h', 3], '12h': ['12h', 1], '1d': ['1d', 1], '1w': ['1w', 1], '1M': ['1M', 1] };
+const HL_ALIAS = { XYZ100: 'NAS100' };
+const HL_NAMES = { XYZ100: '나스닥100', SP500: 'S&P500', JP225: '니케이225', KR200: '코스피200', NIFTY: '인도 니프티50', IBOV: '브라질 보베스파', DXY: '달러인덱스', VIX: 'VIX 변동성', GOLD: '금', SILVER: '은', PLATINUM: '백금', PALLADIUM: '팔라듐', COPPER: '구리', ALUMINIUM: '알루미늄', CL: 'WTI 원유', BRENTOIL: '브렌트유', NATGAS: '천연가스', URANIUM: '우라늄', CORN: '옥수수', WHEAT: '밀', EUR: '유로/달러', JPY: '달러/엔', GBP: '파운드/달러', KRW: '달러/원', SMSN: '삼성전자', SKHX: 'SK하이닉스', HYUNDAI: '현대차', EWY: '한국 ETF', EWJ: '일본 ETF', TSLA: '테슬라', NVDA: '엔비디아', AAPL: '애플', MSFT: '마이크로소프트', GOOGL: '구글', AMZN: '아마존', META: '메타', AMD: 'AMD', NFLX: '넷플릭스', TSM: 'TSMC', PLTR: '팔란티어', COIN: '코인베이스', MSTR: '스트래티지', INTC: '인텔', MU: '마이크론' };
+const hlShow = s => HL_ALIAS[s] || s;
+const symShow = (market, s) => market === 'hl' ? hlShow(s) : s;
+function hlPost(body) {
+  return fetch(MARKETS.hl.rest, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+}
+let hlMetaP = null, hlMetaT = 0;
+const hlPrev = {}, hlVol = {};
+function hlMeta(force) {
+  if (!hlMetaP || (force && Date.now() - hlMetaT > 5000) || Date.now() - hlMetaT > 60000) {
+    hlMetaT = Date.now();
+    const p = hlMetaP = hlPost({ type: 'metaAndAssetCtxs', dex: HL_DEX }).then(([m, c]) => {
+      const out = m.universe.map((u, i) => ({ ...u, s: u.name.slice(HL_DEX.length + 1), ctx: c[i] || {} })).filter(u => !u.isDelisted);
+      out.forEach(u => { hlPrev[u.s] = +u.ctx.prevDayPx || null; hlVol[u.s] = +u.ctx.dayNtlVlm || 0; });
+      return out;
+    });
+    p.catch(() => { if (hlMetaP === p) hlMetaP = null; });
+  }
+  return hlMetaP;
+}
+const hlBar = x => ({ timestamp: x.t, open: +x.o, high: +x.h, low: +x.l, close: +x.c, volume: +x.v, turnover: +x.v * +x.c });
+function aggGroup(arr, gt) {
+  let v = 0, q = 0, hi = -Infinity, lo = Infinity;
+  for (const x of arr) { v += x.volume; q += x.turnover || 0; if (x.high > hi) hi = x.high; if (x.low < lo) lo = x.low; }
+  return { timestamp: gt, open: arr[0].open, high: hi, low: lo, close: arr[arr.length - 1].close, volume: v, turnover: q };
+}
+const hlTail = {}; // 6h처럼 합쳐 만드는 봉: 마지막 묶음의 조각들 (실시간 이어 붙이기용)
+async function hlKlines(symbol, tf, { startTime, endTime, limit = LIMIT }) {
+  const [iv, k] = HL_TF[tf], ms = TFS[tf][1], now = Date.now();
+  const end = endTime != null ? endTime : startTime != null ? Math.min(now, startTime + limit * ms) : now;
+  const start = startTime != null ? startTime : end - limit * ms;
+  const raw = await hlPost({ type: 'candleSnapshot', req: { coin: hlCoin(symbol), interval: iv, startTime: Math.max(0, start), endTime: end } });
+  let bars = (raw || []).map(hlBar).sort((a, b) => a.timestamp - b.timestamp);
+  if (k > 1) {
+    const g = new Map();
+    for (const b of bars) { const gt = Math.floor(b.timestamp / ms) * ms; (g.get(gt) || g.set(gt, []).get(gt)).push(b); }
+    const keys = [...g.keys()].sort((a, b) => a - b);
+    if (endTime == null && keys.length) hlTail[symbol + '|' + tf] = g.get(keys[keys.length - 1]);
+    bars = keys.map(gt => aggGroup(g.get(gt), gt));
+  }
+  return bars.slice(-limit);
+}
+function makeAgg(ms, seed) { // 조각 봉(예: 2h)을 받아 큰 봉(6h)으로
+  const parts = new Map(); let g = null;
+  (seed || []).forEach(b => { g = Math.floor(b.timestamp / ms) * ms; parts.set(b.timestamp, b); });
+  return b => {
+    const gt = Math.floor(b.timestamp / ms) * ms;
+    if (gt !== g) { if (g != null && gt < g) return null; parts.clear(); g = gt; }
+    parts.set(b.timestamp, b);
+    return aggGroup([...parts.values()].sort((a, c) => a.timestamp - c.timestamp), gt);
+  };
+}
+const hlSub = (coin, interval) => ws => ws.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'candle', coin, interval } }));
 async function symbolInfo(market, symbol) {
   const key = market + ':' + symbol;
   if (infoCache[key]) return infoCache[key];
+  if (market === 'hl' && !MOCK) {
+    try {
+      const u = (await hlMeta()).find(x => x.s === symbol);
+      if (u) {
+        const px = +u.ctx.markPx || 0, ip = px >= 1 ? Math.floor(Math.log10(px)) + 1 : 0;
+        const sig = px > 0 && px < 1 ? 5 - Math.floor(Math.log10(px)) - 1 : 5 - ip;
+        const pp = Math.max(0, Math.min(6 - u.szDecimals, Math.max(sig, decimalsOf(u.ctx.markPx || '0'))));
+        return (infoCache[key] = { pp, vp: u.szDecimals });
+      }
+    } catch {}
+    return { pp: 2, vp: 3 };
+  }
   if (market === 'upbit') {
     let pp = 0;
     if (!MOCK) { const s = (await upbitSnapshot([symbol]))[symbol]; if (s) pp = upbitPrecision(symbol, +s.trade_price); }
@@ -283,6 +356,8 @@ async function loadTickers(market) {
   if (MOCK) {
     list = (market === 'upbit' ? ['KRW-BTC','KRW-ETH','KRW-XRP','KRW-SOL','KRW-DOGE'] : ['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT','BNBUSDT','DOGEUSDT','ADAUSDT','AVAXUSDT','LINKUSDT','SUIUSDT','TRXUSDT','DOTUSDT','LTCUSDT','PEPEUSDT','WIFUSDT'])
       .map((s, i) => ({ s, n: market === 'upbit' ? ['비트코인','이더리움','리플','솔라나','도지코인'][i] : '', p: trimNum((60000 / (i + 1)).toFixed(3)), chg: Math.sin(i * 3) * 6, qv: 1e10 / (i + 1) }));
+  } else if (market === 'hl') {
+    list = (await hlMeta(true)).map(u => { const p = +u.ctx.markPx, pv = +u.ctx.prevDayPx; return { s: u.s, n: [HL_ALIAS[u.s], HL_NAMES[u.s]].filter(Boolean).join(' '), p: trimNum(u.ctx.markPx), chg: pv ? (p - pv) / pv * 100 : 0, qv: +u.ctx.dayNtlVlm || 0 }; });
   } else if (market === 'upbit') {
     const mk = (await upbitMarkets()).filter(m => m.s.startsWith('KRW-'));
     const snap = await upbitSnapshot(mk.map(m => m.s));
@@ -298,13 +373,14 @@ async function loadTickers(market) {
 }
 // 웹소켓: 끊기면 자동 재연결 + '좀비 연결'(열려 있는데 데이터가 안 오는 상태) 감시
 const WS_ALL = new Set();
-function openWS(url, onMsg, onReopen, sub, idle = 60000) {
+function openWS(url, onMsg, onReopen, sub, idle = 60000, ping = null) {
   const h = { ws: null, closed: false, timer: null, dropped: false, last: Date.now(), tries: 0, idle };
+  if (ping) h.pinger = setInterval(() => { try { h.ws && h.ws.readyState === 1 && h.ws.send(JSON.stringify(ping)); } catch {} }, 30000);
   const connect = () => {
     if (h.closed) return;
     clearTimeout(h.timer); h.last = Date.now();
     let ws; try { ws = h.ws = new WebSocket(url); } catch { h.timer = setTimeout(connect, 3000); return; }
-    ws.onopen = () => { if (ws !== h.ws) return; h.last = Date.now(); h.tries = 0; if (sub) ws.send(JSON.stringify(sub)); if (h.dropped && onReopen) onReopen(); h.dropped = false; };
+    ws.onopen = () => { if (ws !== h.ws) return; h.last = Date.now(); h.tries = 0; if (sub) typeof sub === 'function' ? sub(ws) : ws.send(JSON.stringify(sub)); if (h.dropped && onReopen) onReopen(); h.dropped = false; };
     ws.onmessage = async e => { if (ws !== h.ws) return; h.last = Date.now(); try { const d = typeof e.data === 'string' ? e.data : await e.data.text(); onMsg(JSON.parse(d)); } catch {} };
     ws.onclose = () => { if (ws !== h.ws || h.closed) return; h.dropped = true; h.timer = setTimeout(connect, Math.min(10000, 500 * 2 ** h.tries++)); };
     ws.onerror = () => { try { ws.close(); } catch {} };
@@ -314,7 +390,7 @@ function openWS(url, onMsg, onReopen, sub, idle = 60000) {
     try { old && old.close(); } catch {} connect();
   };
   connect();
-  h.close = () => { h.closed = true; WS_ALL.delete(h); clearTimeout(h.timer); try { h.ws && h.ws.close(); } catch {} };
+  h.close = () => { h.closed = true; WS_ALL.delete(h); clearTimeout(h.timer); clearInterval(h.pinger); try { h.ws && h.ws.close(); } catch {} };
   WS_ALL.add(h);
   return h;
 }
@@ -946,6 +1022,18 @@ class Cell {
           }, null, [{ ticket: 'chart' + Date.now() }, ctype ? { type: ctype, codes: [code] } : { type: 'trade', codes: [code], isOnlyRealtime: true }]);
           return;
         }
+        if (symbol.market === 'hl') {
+          const [iv, kk] = HL_TF[tf], coin = hlCoin(symbol.ticker), agg = kk > 1 ? makeAgg(ms, hlTail[symbol.ticker + '|' + tf]) : null;
+          self.ws = openWS(MARKETS.hl.ws, m => {
+            const d = m.channel === 'candle' && m.data; if (!d || d.s !== coin || d.i !== iv) return;
+            const b = agg ? agg(hlBar(d)) : hlBar(d); if (b) push(b);
+          }, async () => {
+            const gap = Date.now() - (self.lastBar ? self.lastBar.timestamp : 0);
+            if (gap > ms * 180) { self.chart.resetData(); return; }
+            try { (await fetchKlines('hl', symbol.ticker, tf, { limit: 200 })).forEach(push); } catch {}
+          }, hlSub(coin, iv), 120000, { method: 'ping' });
+          return;
+        }
         self.ws = openWS(`${MARKETS[symbol.market].ws}/ws/${symbol.ticker.toLowerCase()}@kline_${tf}`,
           m => { const k = m.k; if (k) push({ timestamp: k.t, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v, turnover: +k.q }); },
           async () => {
@@ -1028,7 +1116,7 @@ class Cell {
   }
   setSymbol(market, symbol) { this.st.market = market; this.st.symbol = symbol; this.applySymbol(); this.label(); }
   setTf(tf) { this.st.tf = tf; this.chart.setPeriod(TFS[tf][0]); this.label(); }
-  label() { this.lb.textContent = `${this.st.symbol} · ${this.st.tf}${this.st.market === 'spot' ? ' · 현물' : this.st.market === 'upbit' ? ' · 업비트' : ''}`; }
+  label() { this.lb.textContent = `${symShow(this.st.market, this.st.symbol)} · ${this.st.tf}${this.st.market === 'spot' ? ' · 현물' : this.st.market === 'upbit' ? ' · 업비트' : this.st.market === 'hl' ? ' · 해외' : ''}`; }
 
   // 리플레이
   async refill() {
@@ -1420,7 +1508,7 @@ class Cell {
     this.fold.innerHTML = `<svg viewBox="0 0 12 12" width="12" height="12" style="transform:rotate(${legendFolded() ? -90 : 0}deg)"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
     this.fold.style.display = s.statusOHLC === 'none' && s.statusInd === 'none' ? 'none' : '';
   }
-  titleTpl() { const m = this.st.market; return m === 'upbit' ? '{ticker} · {period} · 업비트' : `{ticker}${m === 'futures' ? ' 무기한' : ''} · {period} · 바이낸스${m === 'spot' ? ' 현물' : ''}`; }
+  titleTpl() { const m = this.st.market; if (m === 'hl') return `${hlShow(this.st.symbol)}${HL_NAMES[this.st.symbol] ? ' ' + HL_NAMES[this.st.symbol] : ''} · {period} · 해외`; return m === 'upbit' ? '{ticker} · {period} · 업비트' : `{ticker}${m === 'futures' ? ' 무기한' : ''} · {period} · 바이낸스${m === 'spot' ? ' 현물' : ''}`; }
   // 상태 표시줄 (차트 왼쪽 위)
   statusLegend(data) {
     const k = data && data.current; if (!k) return [];
@@ -1445,6 +1533,7 @@ class Cell {
     const st = this.st, key = st.market + st.symbol;
     if (MOCK) { this.open24 = null; return; }
     if (st.market === 'upbit') { const x = (await upbitSnapshot([st.symbol]))[st.symbol]; if (x && key === this.st.market + this.st.symbol) this.open24 = +x.prev_closing_price; return; }
+    if (st.market === 'hl') { try { await hlMeta(); if (key === this.st.market + this.st.symbol) this.open24 = hlPrev[st.symbol] || null; } catch {} return; }
     try {
       const x = await (await fetch(`${MARKETS[st.market].rest}/ticker/24hr?symbol=${st.symbol}`)).json();
       if (key === this.st.market + this.st.symbol && x && x.openPrice) this.open24 = +x.openPrice;
@@ -1512,7 +1601,7 @@ function updatePrice() {
 function updateTopBar() {
   const st = activeCell().st;
   try { updateTypeBtn(); } catch {}
-  $('#symBtn').innerHTML = `${esc(st.symbol)}<small>${MARKETS[st.market].badge} ▾</small>`;
+  $('#symBtn').innerHTML = `${esc(symShow(st.market, st.symbol))}<small>${MARKETS[st.market].badge} ▾</small>`;
   document.querySelectorAll('#tfs button').forEach(b => b.classList.toggle('on', b.dataset.tf === st.tf));
   updatePrice();
   renderWatchlist();
@@ -1640,13 +1729,13 @@ async function renderSymList() {
   catch { box.innerHTML = `<div style="padding:14px;color:var(--muted)">목록을 못 불러왔어요. 이름을 정확히 입력하고 Enter를 눌러도 돼요.</div>`; symRows = []; return; }
   const q = $('#symSearch').value.trim().toUpperCase();
   const qr = $('#symSearch').value.trim();
-  let rows = q ? list.filter(x => x.s.includes(q) || (x.n && x.n.includes(qr))) : list;
+  let rows = q ? list.filter(x => x.s.includes(q) || (x.n && (x.n.includes(qr) || x.n.toUpperCase().includes(q)))) : list;
   if (q) rows = rows.slice().sort((a, b) => (b.s.startsWith(q) - a.s.startsWith(q)) || (b.qv - a.qv));
   symRows = rows.slice(0, 300); symHl = 0;
   const inWl = s => editList().items.some(w => w.market === symMarket && w.symbol === s);
   box.innerHTML = symRows.map((x, i) => `<div class="sym-row ${i === 0 ? 'hl' : ''}" data-s="${x.s}">
     <span class="st ${inWl(x.s) ? 'on' : ''}" data-star="${x.s}" title="관심종목">${inWl(x.s) ? '★' : '☆'}</span>
-    <span class="n">${x.s}${x.n ? ` <small style="color:var(--muted);font-weight:400">${esc(x.n)}</small>` : ''}</span><span class="r">${x.p}</span>
+    <span class="n">${symMarket === 'hl' ? hlShow(x.s) : x.s}${x.n ? ` <small style="color:var(--muted);font-weight:400">${esc(x.n)}</small>` : ''}</span><span class="r">${x.p}</span>
     <span class="r ${x.chg >= 0 ? 'upc' : 'downc'}">${x.chg >= 0 ? '+' : ''}${x.chg.toFixed(2)}%</span>
     <span class="r" style="color:var(--muted)">${symMarket === 'upbit' ? fmtKrw(x.qv) : fmtBig(x.qv)}</span></div>`).join('') ||
     `<div style="padding:14px;color:var(--muted)">검색 결과 없음 — Enter로 "${esc(q)}" 열기</div>`;
@@ -2706,7 +2795,7 @@ document.addEventListener('pointerdown', e => {
 // ───────── 관심종목 (여러 목록 · 바이낸스 전체 목록 · 정렬) ─────────
 const wlPrices = {};
 let wlSockets = [], wlSockSig = '';
-const AUTO_LISTS = { 'all:futures': { name: '바이낸스 선물 전체', market: 'futures' }, 'all:spot': { name: '바이낸스 현물 전체 (USDT)', market: 'spot' } };
+const AUTO_LISTS = { 'all:futures': { name: '바이낸스 선물 전체', market: 'futures' }, 'all:hl': { name: '해외 지수·원자재·주식', market: 'hl' }, 'all:spot': { name: '바이낸스 현물 전체 (USDT)', market: 'spot' } };
 let wlLists = LS.get('watchlists', []); if (!Array.isArray(wlLists)) wlLists = [];
 let wlCur = LS.get('wlCur', 'main');
 let wlSort = LS.get('wlSort', {}); if (!wlSort || typeof wlSort !== 'object') wlSort = {};
@@ -2734,6 +2823,15 @@ async function loadAutoList(id, force) {
   const m = AUTO_LISTS[id].market, ck = LS.get('wlAll:' + m, null);
   if (!force && autoItems[id] && autoItems[id].length) return;
   if (!force && ck && Date.now() - ck.t < 6 * 36e5 && !MOCK) { autoItems[id] = ck.list.map(s => ({ market: m, symbol: s })); if (wlCur === id) { renderWatchlist(); connectWatchlist(); } }
+  if (m === 'hl') {
+    try {
+      const list = await loadTickers('hl');
+      list.forEach(x => setWlPrice('hl:' + x.s, x.p, hlPrev[x.s], x.chg, hlPrev[x.s] ? +(x.p - hlPrev[x.s]).toFixed(decimalsOf(x.p)) : null, x.qv, true));
+      autoItems[id] = list.map(x => ({ market: 'hl', symbol: x.s }));
+      if (wlCur === id) { renderWatchlist(); connectWatchlist(); }
+    } catch { if (!autoItems[id]) toast('전체 목록을 못 불러왔어요'); }
+    return;
+  }
   try {
     let arr;
     if (MOCK) arr = (await loadTickers(m)).map(x => ({ symbol: x.s, lastPrice: x.p, priceChangePercent: x.chg, quoteVolume: x.qv, priceChange: 0, closeTime: Date.now() }));
@@ -2747,7 +2845,7 @@ async function loadAutoList(id, force) {
     if (wlCur === id) { renderWatchlist(); connectWatchlist(); }
   } catch { if (!autoItems[id]) toast('전체 목록을 못 불러왔어요'); }
 }
-const wlBase = w => w.market === 'upbit' ? (w.symbol.split('-')[1] || w.symbol) : w.symbol.replace(/USDT$/, '');
+const wlBase = w => w.market === 'hl' ? hlShow(w.symbol) : w.market === 'upbit' ? (w.symbol.split('-')[1] || w.symbol) : w.symbol.replace(/USDT$/, '');
 const wlVolUsd = (w, p) => p && p.qv != null ? (w.market === 'upbit' ? p.qv / 1400 : p.qv) : null; // 정렬용 (원화는 대략 달러로)
 function viewItems() {
   const l = curList(), s = wlSort[l.id], items = l.items.slice();
@@ -2775,10 +2873,10 @@ const wlRowH = () => isMobile() ? 42 : 34;
 // 보이는 줄만 그리기 (전체 목록 수백 개여도 화면에 보이는 30~40줄만 DOM에 둠)
 // 관심종목 퀵슬롯: '전'(선물 전체) 고정 + 내 목록 첫 글자
 function renderWlQuick() {
-  const ids = ['all:futures', ...myLists().map(l => l.id)];
+  const ids = ['all:futures', 'all:hl', ...myLists().map(l => l.id)];
   const sig = ids.map(id => id + '=' + (listById(id)?.name || '')).join('|') + '#' + wlCur;
   const q = $('#wlQuick'); if (!q || q.dataset.sig === sig) return; q.dataset.sig = sig;
-  q.innerHTML = ids.map(id => { const l = listById(id); if (!l) return ''; const ch = id === 'all:futures' ? '전' : ([...(l.name || '?').trim()][0] || '?');
+  q.innerHTML = ids.map(id => { const l = listById(id); if (!l) return ''; const ch = id === 'all:futures' ? '전' : id === 'all:hl' ? '해' : ([...(l.name || '?').trim()][0] || '?');
     return `<button data-q="${esc(id)}" class="${id === wlCur ? 'on' : ''}" title="${esc(l.name)}">${esc(ch)}</button>`; }).join('');
   const on = q.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -2801,7 +2899,7 @@ function wlRowHTML(w, i, st, l, mainSet) {
   const cur = w.market === st.market && w.symbol === st.symbol;
   const btn = l.auto ? `<button class="x st ${mainSet.has(k) ? 'on' : ''}" data-star="${k}" title="내 목록에 추가/빼기">${mainSet.has(k) ? '★' : '☆'}</button>` : `<button class="x" data-del="${k}" title="삭제">×</button>`;
   return `<div class="wl-row ${cur ? 'cur' : ''}${wlDrag && wlDrag.on && wlDrag.k === k ? ' dragsrc' : ''}" data-k="${k}" style="top:${i * wlRowH()}px">
-    <span class="sn">${w.market === 'upbit' ? `<span class="s">${esc(wlBase(w))}</span><span class="m">${w.symbol.startsWith('KRW-') ? '원화' : esc(w.symbol.split('-')[0])}·업비트</span>` : `<span class="s">${esc(wlBase(w))}</span>${w.symbol.endsWith('USDT') ? '' : `<span class="m">${esc(w.symbol.replace(/^.*?(USDC|FDUSD|BTC|ETH|BNB)$/, '$1'))}</span>`}${w.market === 'spot' && !l.auto ? '<span class="m">현물</span>' : ''}`}</span>
+    <span class="sn">${w.market === 'upbit' ? `<span class="s">${esc(wlBase(w))}</span><span class="m">${w.symbol.startsWith('KRW-') ? '원화' : esc(w.symbol.split('-')[0])}·업비트</span>` : `<span class="s">${esc(wlBase(w))}</span>${w.symbol.endsWith('USDT') || w.market === 'hl' ? '' : `<span class="m">${esc(w.symbol.replace(/^.*?(USDC|FDUSD|BTC|ETH|BNB)$/, '$1'))}</span>`}${w.market === 'spot' && !l.auto ? '<span class="m">현물</span>' : ''}${w.market === 'hl' && !l.auto ? '<span class="m">해외</span>' : ''}`}</span>
     <span class="p">${c.p}</span><span class="a">${c.a}</span><span class="c">${c.r}</span><span class="v">${c.v}</span>${btn}</div>`;
 }
 function wlPaint(force) {
@@ -2862,7 +2960,8 @@ function connectWatchlist() {
   const items = curList().items;
   const fut = items.filter(w => w.market === 'futures').map(w => w.symbol), spot = items.filter(w => w.market === 'spot').map(w => w.symbol);
   const up = items.filter(w => w.market === 'upbit').map(w => w.symbol);
-  const sig = [fut.length > 40 ? 'F*' : fut.join(','), spot.length > 40 ? 'S*' : spot.join(','), up.join(',')].join('|');
+  const hl = items.filter(w => w.market === 'hl').map(w => w.symbol);
+  const sig = [fut.length > 40 ? 'F*' : fut.join(','), spot.length > 40 ? 'S*' : spot.join(','), up.join(','), hl.length ? 'H' : ''].join('|');
   if (sig === wlSockSig) return;
   wlSockSig = sig; wlSockets.forEach(s => s.close()); wlSockets = [];
   const onMini = market => m => {
@@ -2878,6 +2977,19 @@ function connectWatchlist() {
     const url = syms.length > 40 ? `${MARKETS[market].ws}/ws/!miniTicker@arr` : `${MARKETS[market].ws}/stream?streams=${syms.map(s => s.toLowerCase() + '@miniTicker').join('/')}`;
     wlSockets.push(openWS(url, onMini(market), null, null, syms.length > 40 ? 20000 : 90000));
   });
+  if (hl.length) {
+    hlMeta().catch(() => {});
+    wlSockets.push(openWS(MARKETS.hl.ws, m => {
+      if (m.channel !== 'allMids' || !m.data || !m.data.mids) return;
+      const mids = m.data.mids;
+      for (const w of curList().items) {
+        if (w.market !== 'hl') continue;
+        const v = mids[hlCoin(w.symbol)]; if (v == null) continue;
+        const pv = hlPrev[w.symbol], c = +v;
+        setWlPrice('hl:' + w.symbol, v, pv, pv ? (c - pv) / pv * 100 : 0, pv ? +(c - pv).toFixed(decimalsOf(v)) : null, hlVol[w.symbol]);
+      }
+    }, null, ws => ws.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'allMids', dex: HL_DEX } })), 120000, { method: 'ping' }));
+  }
   if (up.length) wlSockets.push(openWS(MARKETS.upbit.ws, d => {
     if (d.type !== 'ticker') return;
     setWlPrice('upbit:' + d.code, d.trade_price, +d.prev_closing_price, d.signed_change_rate * 100, d.signed_change_price, +d.acc_trade_price_24h);
@@ -2888,6 +3000,7 @@ if (MOCK) setInterval(() => curList().items.forEach((w, i) => { const base = 600
 async function pollWatchlist() {
   if (MOCK || document.hidden || !L || (!L.wlOpen && !isMobile())) return;
   const now = Date.now();
+  if (curList().items.some(w => w.market === 'hl') && now - hlMetaT > 60000) hlMeta(true).catch(() => {});
   for (const market of ['futures', 'spot']) {
     const stale = curList().items.filter(w => w.market === market && !(wlPrices[w.market + ':' + w.symbol] && now - wlPrices[w.market + ':' + w.symbol].t < 8000));
     if (!stale.length) continue;
@@ -3133,12 +3246,12 @@ function describeAlert(a) {
   if (MOVE_OPS.includes(a.op)) return `가격 ${a.bars}봉 안에 ${AL_OPS[a.op].split(' ')[0]} ${a.op.endsWith('Pct') ? a.amt + '%' : fmtA(a, a.amt)}`;
   return `가격 ${AL_OPS[a.op]} ${tgtLabel(a)}`;
 }
-const symLabel = a => `${a.symbol} · ${a.tf}${a.market === 'spot' ? ' · 현물' : a.market === 'upbit' ? ' · 업비트' : ''}`;
+const symLabel = a => `${symShow(a.market, a.symbol)} · ${a.tf}${a.market === 'spot' ? ' · 현물' : a.market === 'upbit' ? ' · 업비트' : a.market === 'hl' ? ' · 해외' : ''}`;
 
 // ── 데이터 공급 (알림 종목·타임프레임마다 하나) ──
 const Feeds = {};
 const feedKey = a => `${a.market}|${a.symbol}|${a.tf}`;
-let feedSocks = { futures: null, spot: null, upbit: null }, feedSig = {};
+let feedSocks = { futures: null, spot: null, upbit: null, hl: null }, feedSig = {};
 function syncFeeds() {
   const need = new Set(AL.list.filter(a => a.on).map(feedKey));
   for (const k of Object.keys(Feeds)) if (!need.has(k)) { Feeds[k].stop && Feeds[k].stop(); delete Feeds[k]; }
@@ -3188,6 +3301,24 @@ function connectFeeds() {
     }, () => list.filter(f => f.market === m).forEach(async f => { // 끊겼다 다시 붙으면 빈 구간 채우기
       try { (await fetchKlines(m, f.symbol, f.tf, { limit: 200 })).forEach(b => feedBar(f, b, false, true)); } catch {}
     }));
+  }
+  const hls = list.filter(f => f.market === 'hl'), hsig = [...new Set(hls.map(f => f.symbol + '|' + f.tf))].sort().join(',');
+  if (feedSig.hl !== hsig) {
+    feedSig.hl = hsig; feedSocks.hl && feedSocks.hl.close(); feedSocks.hl = null;
+    if (hls.length) {
+      const aggs = {};
+      const subs = [...new Set(hls.map(f => hlCoin(f.symbol) + '|' + HL_TF[f.tf][0]))];
+      feedSocks.hl = openWS(MARKETS.hl.ws, m => {
+        const d = m.channel === 'candle' && m.data; if (!d) return;
+        for (const f of Object.values(Feeds)) {
+          if (f.market !== 'hl' || !f.ready || hlCoin(f.symbol) !== d.s || HL_TF[f.tf][0] !== d.i) continue;
+          let b = hlBar(d);
+          if (HL_TF[f.tf][1] > 1) { const ag = aggs[f.key] || (aggs[f.key] = makeAgg(TFS[f.tf][1], hlTail[f.symbol + '|' + f.tf])); b = ag(b); if (!b) continue; }
+          feedBar(f, b);
+        }
+      }, () => hls.forEach(async f => { try { (await fetchKlines('hl', f.symbol, f.tf, { limit: 200 })).forEach(b => feedBar(f, b, false, true)); } catch {} }),
+      ws => subs.forEach(x => { const [coin, iv] = x.split('|'); hlSub(coin, iv)(ws); }), 120000, { method: 'ping' });
+    }
   }
   const codes = [...new Set(list.filter(f => f.market === 'upbit').map(f => f.symbol))].sort(), usig = codes.join(',');
   if (feedSig.upbit !== usig) {
