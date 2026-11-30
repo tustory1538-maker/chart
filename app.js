@@ -34,7 +34,7 @@ const PARAM_NAMES = { BGM: ['신호 판단용 하이킨아시', '청산맵 민�
 // 지표별 기본 선 색 (트뷰 원본과 같게)
 const IND_LINE_DEF = {
   NWE: [{ color: '#089981', size: 1 }, { color: '#F23645', size: 1 }],
-  ICHI: [{ color: '#2962FF', size: 1 }, { color: '#B71C1C', size: 1 }, { color: '#43A047', size: 1 }, { color: '#A5D6A7', size: 1 }, { color: '#EF9A9A', size: 1 }],
+  ICHI: [{ color: '#2962FF', size: 1, line: 'solid' }, { color: '#B71C1C', size: 1, line: 'solid' }, { color: '#43A047', size: 1, line: 'solid' }, { color: '#A5D6A7', size: 1, line: 'solid' }, { color: '#EF9A9A', size: 1, line: 'solid' }],
   BGM: [{ color: '#FFEB3B', size: 1 }, { color: '#FFFFFF', size: 1 }, { color: '#FFFFFF', size: 1 }, { color: '#00B5E2', size: 2 }, { color: '#4DBF56', size: 2 }]
 };
 const PARAM_BOOL = { NWE: [2], BGM: [0, 1, 2, 3] }; // 켬/끔 체크박스로 보여줄 파라미터
@@ -1320,7 +1320,8 @@ class Cell {
       const base = this.chart.getStyles().indicator.lines;
       const len = Math.max(ls.length, def.length);
       o.styles = { lines: Array.from({ length: Math.max(len, def.length) }, (_, i) => {
-        const x = { ...(base[i % base.length]), ...(def[i] || {}), ...(ls[i] || {}), style: 'solid' };
+        const x = { ...(base[i % base.length]), ...(def[i] || {}), ...(ls[i] || {}) };
+        if (x.line) { x.style = x.line === 'solid' ? 'solid' : 'dashed'; x.dashedValue = x.line === 'dotted' ? [2, 3] : [6, 4]; } delete x.line;
         if (x.hide) { x.orig = x.color; x.color = 'rgba(0,0,0,0)'; } delete x.hide; return x;
       }) };
     }
@@ -1511,7 +1512,7 @@ class Cell {
   }
   levelsOf(n) {
     const lv = this.st.levels[n];
-    return Object.assign({ show: !!LEVEL_DEF[n], vals: LEVEL_DEF[n] || [], color: '#787b86', dashed: false, fill: true }, lv || {});
+    return Object.assign({ show: !!LEVEL_DEF[n], vals: LEVEL_DEF[n] || [], color: '#787b86', dashed: true, fill: true }, lv || {});
   }
   drawLevels(n, ctx, bounding, yAxis) {
     const lv = this.levelsOf(n);
@@ -2490,7 +2491,8 @@ function renderIndEdit() {
       const s = { ...base[i % base.length], ...((IND_LINE_DEF[n] || [])[i] || {}), ...(cur[i] || {}) };
       return `<div class="ln"><label style="display:flex;gap:6px;align-items:center;flex:1"><input type="checkbox" data-lh="${i}" ${s.hide ? '' : 'checked'}><span>${esc((f.title || f.key).replace(/[:：]\s*$/, ''))}</span></label>
         <input type="color" data-lc="${i}" value="${s.color.startsWith('#') ? s.color.slice(0, 7) : '#2962ff'}">
-        <select data-lw="${i}">${[1, 2, 3, 4].map(w => `<option value="${w}" ${+s.size === w ? 'selected' : ''}>${w}px</option>`).join('')}</select></div>`;
+        <select data-lw="${i}">${[1, 2, 3, 4].map(w => `<option value="${w}" ${+s.size === w ? 'selected' : ''}>${w}px</option>`).join('')}</select>
+        <select data-ls="${i}">${[['solid', '실선'], ['dashed', '파선'], ['dotted', '점선']].map(([v, t]) => `<option value="${v}" ${(s.line || (s.style === 'dashed' ? ((s.dashedValue || [])[0] <= 2 ? 'dotted' : 'dashed') : 'solid')) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`;
     }).join('')}` : ''}
     ${isSub ? `<div class="sec">기준선 (상단·중단·하단)</div>
       <div class="lvrow"><label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="lvShow" ${lv.show ? 'checked' : ''}> 표시</label>
@@ -2526,6 +2528,10 @@ $('#indEdit').addEventListener('change', e => {
     const arr = [...$('#indEdit').querySelectorAll('[data-pi]')].map(x => x.type === 'checkbox' ? (x.checked ? 1 : 0) : +x.value).filter(v => !isNaN(v) && v >= 0);
     if (arr.length) cell.st.params[n] = arr;
     saveLayout(); cell.refreshIndicator(n); renderIndEdit();
+  } else if (t.dataset.ls != null) {
+    const i = +t.dataset.ls; cell.st.indStyles[n] = cell.st.indStyles[n] || [];
+    cell.st.indStyles[n][i] = { ...(cell.st.indStyles[n][i] || {}), line: t.value };
+    saveLayout(); cell.refreshIndicator(n);
   } else if (t.dataset.lh != null) {
     const i = +t.dataset.lh; cell.st.indStyles[n] = cell.st.indStyles[n] || [];
     cell.st.indStyles[n][i] = { ...(cell.st.indStyles[n][i] || {}), hide: !t.checked };
