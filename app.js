@@ -485,9 +485,9 @@ function ichiDraw({ ctx, indicator, xAxis, yAxis, bounding }) {
     else { const t = d0 / (d0 - d1), xm = x0 + (x1 - x0) * t, ym = ya0 + (ya1 - ya0) * t; poly([[x0, ya0], [xm, ym], [x0, yb0]], d0 >= 0 ? upF : dnF); poly([[xm, ym], [x1, ya1], [x1, yb1]], d1 >= 0 ? upF : dnF); }
   }
   // 미래 구간 선행스팬 선
-  const fut = (get, col, size) => { ctx.strokeStyle = col; ctx.lineWidth = size || 1; ctx.beginPath(); let on = false;
+  const fut = (get, col, size, ln) => { ctx.strokeStyle = col; ctx.lineWidth = size || 1; ctx.setLineDash(ln && ln.style === 'dashed' ? (ln.dashedValue || [6, 4]) : []); ctx.beginPath(); let on = false;
     for (let i = Math.max(n - 1, from); i <= to; i++) { const v = get(i); if (v == null) { on = false; continue; } const x = xAxis.convertToPixel(i), y = yAxis.convertToPixel(v); on ? ctx.lineTo(x, y) : ctx.moveTo(x, y); on = true; } ctx.stroke(); };
-  if (fA.length) { if (!hidA) fut(SA, cA, lines[3] && lines[3].size); if (!hidB) fut(SB, cB, lines[4] && lines[4].size); }
+  if (fA.length) { if (!hidA) fut(SA, cA, lines[3] && lines[3].size, lines[3]); if (!hidB) fut(SB, cB, lines[4] && lines[4].size, lines[4]); }
   return false;
 }
 registerIndicator({
