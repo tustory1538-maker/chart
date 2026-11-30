@@ -12,7 +12,7 @@ const MOCK = new URLSearchParams(location.search).has('mock');
 
 // ───────── 기본값 ─────────
 const MARKETS = {
-  futures: { rest: 'https://fapi.binance.com/fapi/v1', ws: 'wss://fstream.binance.com', badge: '선물' },
+  futures: { rest: 'https://fapi.binance.com/fapi/v1', ws: 'wss://fstream.binance.com/market', badge: '선물' },
   spot:    { rest: 'https://api.binance.com/api/v3',  ws: 'wss://stream.binance.com:9443', badge: '현물' },
   upbit:   { rest: 'https://api.upbit.com/v1',        ws: 'wss://api.upbit.com/websocket/v1', badge: '업비트' }
 };
