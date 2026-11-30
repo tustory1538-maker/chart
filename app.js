@@ -25,15 +25,16 @@ const TFS = {
   '1M':[{type:'month',span:1},2592e6]
 };
 const TF_SHOW = Object.keys(TFS);
-const MAIN_INDS = ['MA','EMA','SMA','BOLL','SAR','BBI','NWE','WICK','CM','BGM'];
+const MAIN_INDS = ['MA','EMA','SMA','BOLL','ICHI','SAR','BBI','NWE','WICK','CM','BGM'];
 const SUB_INDS = ['VOL','RSI','STOCH','MACD','KDJ','CCI','OBV','DMI','WR','ROC','MTM','TRIX','BIAS'];
-const IND_NAMES = { MA:'이동평균', EMA:'지수이동평균', SMA:'평활이동평균', BOLL:'볼린저밴드', SAR:'파라볼릭 SAR', BBI:'BBI', NWE:'나다라야-왓슨 엔벨로프', WICK:'꼬리받기 백테스트 (RSI·CCI 지정가)', CM:'캔들매매법 (기준선·깊이·구간·캔들군 신호)', BGM:'변곡매매 지표 Pro', VOL:'거래량', RSI:'RSI', STOCH:'스토캐스틱 (슬로우)', MACD:'MACD', KDJ:'KDJ', CCI:'CCI', OBV:'OBV', DMI:'DMI', WR:'윌리엄스 %R', ROC:'ROC', MTM:'모멘텀', TRIX:'TRIX', BIAS:'이격도' };
+const IND_NAMES = { MA:'이동평균', EMA:'지수이동평균', SMA:'평활이동평균', BOLL:'볼린저밴드', ICHI:'일목균형표', SAR:'파라볼릭 SAR', BBI:'BBI', NWE:'나다라야-왓슨 엔벨로프', WICK:'꼬리받기 백테스트 (RSI·CCI 지정가)', CM:'캔들매매법 (기준선·깊이·구간·캔들군 신호)', BGM:'변곡매매 지표 Pro', VOL:'거래량', RSI:'RSI', STOCH:'스토캐스틱 (슬로우)', MACD:'MACD', KDJ:'KDJ', CCI:'CCI', OBV:'OBV', DMI:'DMI', WR:'윌리엄스 %R', ROC:'ROC', MTM:'모멘텀', TRIX:'TRIX', BIAS:'이격도' };
 const VAR_PARAMS = ['MA','EMA','SMA','RSI','WR','BIAS'];
-const PARAM_NAMES = { BGM: ['신호 판단용 하이킨아시', '청산맵 민감도 1', '청산맵 민감도 2', '🚀/💥 신호 표시'], CM: ['적깊 비율 (파동 높이 대비)', '손익비', '최대 보유 봉 수', '최대 손절 %', '방향 (1=양쪽, 2=매수, 3=매도)', '위치 필터 (1=켬, 0=끔)', '무효 신호 표시 (1=켬, 0=끔)'], WICK: ['RSI 기준(롱≤, 숏≥100-값)', 'CCI 기준(±)', '지정가 간격 %', '대기 봉 수', '손절 ATR 배수', '손익비', '최대 보유 봉 수', '24h 거래대금 하한(백만)', '방향 (1=양쪽, 2=롱, 3=숏)'], NWE: ['대역폭', '배수', '리페인트'], STOCH: ['%K 기간', '%K 스무딩', '%D 기간'], BOLL: ['기간', '표준편차'], MACD: ['단기', '장기', '시그널'], KDJ: ['기간', 'K', 'D'] };
+const PARAM_NAMES = { BGM: ['신호 판단용 하이킨아시', '청산맵 민감도 1', '청산맵 민감도 2', '🚀/💥 신호 표시'], CM: ['적깊 비율 (파동 높이 대비)', '손익비', '최대 보유 봉 수', '최대 손절 %', '방향 (1=양쪽, 2=매수, 3=매도)', '위치 필터 (1=켬, 0=끔)', '무효 신호 표시 (1=켬, 0=끔)'], WICK: ['RSI 기준(롱≤, 숏≥100-값)', 'CCI 기준(±)', '지정가 간격 %', '대기 봉 수', '손절 ATR 배수', '손익비', '최대 보유 봉 수', '24h 거래대금 하한(백만)', '방향 (1=양쪽, 2=롱, 3=숏)'], NWE: ['대역폭', '배수', '리페인트'], ICHI: ['전환선 기간', '기준선 기간', '선행스팬2 기간', '이동 (선행·후행)'], STOCH: ['%K 기간', '%K 스무딩', '%D 기간'], BOLL: ['기간', '표준편차'], MACD: ['단기', '장기', '시그널'], KDJ: ['기간', 'K', 'D'] };
 // 오실레이터 기준선 기본값 (상단·중단·하단)
 // 지표별 기본 선 색 (트뷰 원본과 같게)
 const IND_LINE_DEF = {
   NWE: [{ color: '#089981', size: 1 }, { color: '#F23645', size: 1 }],
+  ICHI: [{ color: '#2962FF', size: 1 }, { color: '#B71C1C', size: 1 }, { color: '#43A047', size: 1 }, { color: '#A5D6A7', size: 1 }, { color: '#EF9A9A', size: 1 }],
   BGM: [{ color: '#FFEB3B', size: 1 }, { color: '#FFFFFF', size: 1 }, { color: '#FFFFFF', size: 1 }, { color: '#00B5E2', size: 2 }, { color: '#4DBF56', size: 2 }]
 };
 const PARAM_BOOL = { NWE: [2], BGM: [0, 1, 2, 3] }; // 켬/끔 체크박스로 보여줄 파라미터
@@ -450,6 +451,53 @@ registerLocale('ko-KR', { time: '시간 ', open: '시 ', high: '고 ', low: '저
 
 // 슬로우 스토캐스틱: %K = SMA(Fast %K, 스무딩), %D = SMA(%K)
 // 나다라야-왓슨 엔벨로프 (LuxAlgo 방식: 가우시안 커널 회귀 ± 평균절대오차 × 배수)
+// 일목균형표 (트뷰 기본과 같게: 선행은 이동-1봉 앞으로, 후행은 이동-1봉 뒤로)
+function calcIchi(list, p) {
+  const [a, b, c, d] = p.map(x => Math.max(1, Math.round(+x || 1))), off = d - 1, n = list.length;
+  const mid = (i, len) => { if (i < len - 1) return null; let h = -Infinity, l = Infinity; for (let j = i - len + 1; j <= i; j++) { if (list[j].high > h) h = list[j].high; if (list[j].low < l) l = list[j].low; } return (h + l) / 2; };
+  const A = new Array(n), B = new Array(n), out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = mid(i, a), k = mid(i, b); A[i] = t != null && k != null ? (t + k) / 2 : null; B[i] = mid(i, c);
+    const r = {}; if (t != null) r.tenkan = t; if (k != null) r.kijun = k;
+    if (i + off < n) r.chikou = list[i + off].close;
+    if (i - off >= 0) { if (A[i - off] != null) r.spanA = A[i - off]; if (B[i - off] != null) r.spanB = B[i - off]; }
+    out[i] = r;
+  }
+  const fA = [], fB = []; for (let j = 0; j < off; j++) { fA.push(A[n - off + j] ?? null); fB.push(B[n - off + j] ?? null); }
+  return { out, fA, fB };
+}
+function ichiDraw({ ctx, indicator, xAxis, yAxis, bounding }) {
+  const res = indicator.result || [], n = res.length, fA = indicator._fA || [], fB = indicator._fB || [];
+  const lines = (indicator.styles && indicator.styles.lines) || [];
+  const cA = (lines[3] && lines[3].color) || '#A5D6A7', cB = (lines[4] && lines[4].color) || '#EF9A9A';
+  const SA = i => i < n ? res[i] && res[i].spanA : fA[i - n], SB = i => i < n ? res[i] && res[i].spanB : fB[i - n];
+  const from = Math.max(0, Math.floor(xAxis.convertFromPixel(0)) - 1), to = Math.min(n + fA.length - 1, Math.ceil(xAxis.convertFromPixel(bounding.width)) + 1);
+  const upF = hexA(cA, 0.22), dnF = hexA(cB, 0.22);
+  for (let i = from; i < to; i++) {
+    const a0 = SA(i), b0 = SB(i), a1 = SA(i + 1), b1 = SB(i + 1);
+    if (a0 == null || b0 == null || a1 == null || b1 == null) continue;
+    const x0 = xAxis.convertToPixel(i), x1 = xAxis.convertToPixel(i + 1);
+    const ya0 = yAxis.convertToPixel(a0), yb0 = yAxis.convertToPixel(b0), ya1 = yAxis.convertToPixel(a1), yb1 = yAxis.convertToPixel(b1);
+    const d0 = a0 - b0, d1 = a1 - b1;
+    const poly = (pts, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]); ctx.closePath(); ctx.fill(); };
+    if ((d0 >= 0) === (d1 >= 0)) poly([[x0, ya0], [x1, ya1], [x1, yb1], [x0, yb0]], d0 >= 0 ? upF : dnF);
+    else { const t = d0 / (d0 - d1), xm = x0 + (x1 - x0) * t, ym = ya0 + (ya1 - ya0) * t; poly([[x0, ya0], [xm, ym], [x0, yb0]], d0 >= 0 ? upF : dnF); poly([[xm, ym], [x1, ya1], [x1, yb1]], d1 >= 0 ? upF : dnF); }
+  }
+  // 미래 구간 선행스팬 선
+  const fut = (get, col, size) => { ctx.strokeStyle = col; ctx.lineWidth = size || 1; ctx.beginPath(); let on = false;
+    for (let i = Math.max(n - 1, from); i <= to; i++) { const v = get(i); if (v == null) { on = false; continue; } const x = xAxis.convertToPixel(i), y = yAxis.convertToPixel(v); on ? ctx.lineTo(x, y) : ctx.moveTo(x, y); on = true; } ctx.stroke(); };
+  if (fA.length) { fut(SA, cA, lines[3] && lines[3].size); fut(SB, cB, lines[4] && lines[4].size); }
+  return false;
+}
+registerIndicator({
+  name: 'ICHI', shortName: '일목균형표', calcParams: [9, 26, 52, 26], series: 'price', precision: 2,
+  figures: [
+    { key: 'tenkan', title: '전환: ', type: 'line' }, { key: 'kijun', title: '기준: ', type: 'line' }, { key: 'chikou', title: '후행: ', type: 'line' },
+    { key: 'spanA', title: '선행1: ', type: 'line' }, { key: 'spanB', title: '선행2: ', type: 'line' }
+  ],
+  calc: (list, ind) => { const r = calcIchi(list, ind.calcParams); ind._fA = r.fA; ind._fB = r.fB; return r.out; },
+  draw: ichiDraw
+});
 registerIndicator({
   name: 'NWE', shortName: 'Nadaraya-Watson Envelope', calcParams: [8, 3, 1], series: 'price', precision: 2,
   figures: [{ key: 'upper', title: 'Upper: ', type: 'line' }, { key: 'lower', title: 'Lower: ', type: 'line' }],
@@ -1272,6 +1320,7 @@ class Cell {
       const len = Math.max(ls.length, def.length);
       o.styles = { lines: Array.from({ length: Math.max(len, def.length) }, (_, i) => ({ ...(base[i % base.length]), ...(def[i] || {}), ...(ls[i] || {}) })) };
     }
+    if (n === 'ICHI') o.precision = this.pp;
     if (n === 'NWE') {
       o.precision = this.pp;
       const self = this;
