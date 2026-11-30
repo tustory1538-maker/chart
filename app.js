@@ -746,6 +746,18 @@ function closeTimeOf(ts, tf) {
   if (tf === '1M') { const d = new Date(ts); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); }
   return ts + TFS[tf][1];
 }
+// 봉 마감 시각이 지났는데 새 봉 데이터가 아직 없으면(체결이 없거나 늦게 옴) 같은 가격으로 새 봉을 먼저 그려둠
+setInterval(() => {
+  if (R.on || MOCK) return;
+  const now = Date.now();
+  for (const c of cells) {
+    const b = c.lastBar, tf = c.pushTf;
+    if (!b || !c.pushBar || tf !== c.st.tf || tf === '1M' || tf === '1w') continue;
+    const ms = TFS[tf][1], cur = Math.floor(now / ms) * ms;
+    if (cur <= b.timestamp || now < cur + 1200) continue;
+    c.pushBar({ timestamp: cur, open: b.close, high: b.close, low: b.close, close: b.close, volume: 0, turnover: 0 });
+  }
+}, 500);
 function fmtCountdown(ms) {
   let s = Math.ceil(ms / 1000);
   const d = Math.floor(s / 86400); s %= 86400;
@@ -1020,6 +1032,7 @@ class Cell {
         self.ws && self.ws.close();
         const tf = tfOfPeriod(period), ms = TFS[tf][1];
         const push = bar => { const h = self.haLive(bar); if (h) callback(h); self.onBar(bar); };
+        self.pushBar = push; self.pushTf = tf;
         if (MOCK) {
           const k = mockK(symbol.ticker);
           const id = setInterval(() => { const ts = Math.floor(Date.now() / ms) * ms; const b = mockBar(ts, ms, k); b.close = mockPrice(Date.now(), k); b.high = Math.max(b.high, b.close); b.low = Math.min(b.low, b.close); push(b); }, 1000);
@@ -1061,7 +1074,7 @@ class Cell {
             try { (await fetchKlines(symbol.market, symbol.ticker, tf, { limit: 200 })).forEach(push); } catch {}
           });
       },
-      unsubscribeBar() { self.ws && self.ws.close(); self.ws = null; }
+      unsubscribeBar() { self.ws && self.ws.close(); self.ws = null; self.pushBar = null; }
     };
     this.replayLoader = {
       async getBars({ type, timestamp, symbol, period, callback }) {
@@ -1103,6 +1116,7 @@ class Cell {
   destroy() { this.ws && this.ws.close(); dispose(this.cv); this.el.remove(); }
 
   onBar(bar) {
+    if (this.lastBar && bar.timestamp < this.lastBar.timestamp) return; // 늦게 온 지난 봉 조각
     this.lastBar = bar;
     if (this === activeCell()) updatePrice();
   }
