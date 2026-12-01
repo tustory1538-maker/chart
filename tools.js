@@ -970,6 +970,43 @@ const RANGE_EV = { needDefaultXAxisFigure: false, needDefaultYAxisFigure: false,
 reg({ name: 'priceRange', totalStep: 3, ...RANGE_EV, createPointFigures: rangeFigs('price') });
 reg({ name: 'dateRange', totalStep: 3, ...RANGE_EV, createPointFigures: rangeFigs('date') });
 
+// ── 봉 개수 세기 (일목 공부용): 가로 막대 가운데에 봉 수만. 꺾쇠 옵션이면 양 끝 다리를 따로 늘릴 수 있음 ──
+// 점: [0] 왼쪽 다리 끝 · [1] 오른쪽 다리 끝 · [2] 막대 높이(가운데). 꺾쇠를 끄면 셋 다 같은 높이
+const midPt = (a, b) => {
+  const cf = (window.TOOL_CTX || {}).chart, ch = typeof cf === 'function' ? cf() : cf, list = ch ? ch.getDataList() : [];
+  const i0 = a.dataIndex, i1 = b.dataIndex;
+  if (i0 != null && i1 != null) {
+    const m = Math.round((i0 + i1) / 2);
+    const ts = list[m] ? list[m].timestamp : (a.timestamp != null && b.timestamp != null ? Math.round((a.timestamp + b.timestamp) / 2) : undefined);
+    return { dataIndex: m, timestamp: ts };
+  }
+  return { timestamp: Math.round((a.timestamp + b.timestamp) / 2) };
+};
+reg({
+  name: 'barCount', totalStep: 3, needDefaultYAxisFigure: false,
+  performEventMoveForDrawing: ({ points, performPointIndex: i, performPoint: pt }) => { if (i === 1 && points[0]) pt.value = points[0].value; },
+  performEventPressedMove: ({ points: P, performPointIndex: i, performPoint: pt }) => {
+    if (P.length < 3) { if (i === 1) pt.value = P[0].value; else if (P[1]) P[1].value = pt.value; return; }
+    const T = window.TOOL_CTX || {}, chf = typeof T.chart === 'function' ? T.chart() : T.chart, o = chf && T.selId && chf.getOverlays({ id: T.selId })[0];
+    const staple = o ? OPT(o, 'staple', true) : true;
+    if (!staple) P.forEach(q => { q.value = pt.value; });
+    Object.assign(P[2], midPt(P[0], P[1]));
+  },
+  createPointFigures: ({ coordinates: c, overlay: o, xAxis }) => {
+    if (c.length < 2) return [];
+    const st = stOf(o), col = colOf(o), size = +(st.size || 1), lsx = lineStyleOf(o);
+    const staple = c.length > 2 && OPT(o, 'staple', true);
+    const yb = staple ? c[2].y : c[0].y, x0 = c[0].x, x1 = c[1].x, mx = (x0 + x1) / 2;
+    const L = (a, b) => ln(a, b, { color: col, size, ...lsx });
+    const figs = [L({ x: x0, y: yb }, { x: x1, y: yb })];
+    if (staple) figs.push(L({ x: x0, y: c[0].y }, { x: x0, y: yb }), L({ x: x1, y: c[1].y }, { x: x1, y: yb }));
+    const n = Math.abs(Math.round(idxAt(xAxis, c[1])) - Math.round(idxAt(xAxis, c[0])));
+    const below = staple && (c[0].y + c[1].y) / 2 < yb; // 다리가 위로 뻗으면 숫자는 아래에
+    figs.push(rtext(mx, yb + (below ? 6 : -6), String(n), { color: OPT(o, 'textColor', '') || col, size: +OPT(o, 'fontSize', 14), bold: OPT(o, 'bold', true) }, 'center', below ? 'top' : 'bottom'));
+    return figs;
+  }
+});
+
 // ── 롱/숏 포지션 (트뷰처럼 계좌·리스크로 수량·손익 계산) ──
 const positionTV = (name, isLong) => {
   // 점 4개: [0] 진입 왼쪽(옆으로만) · [1] 목표(오른쪽) · [2] 손절(오른쪽) · [3] 진입 오른쪽(상하좌우)
@@ -1069,6 +1106,7 @@ const ICONS = {
   priceRange: I(`<rect x="5" y="4" width="14" height="16" stroke-dasharray="2 2"/><path d="M12 18V6M9 9l3-3 3 3"/>`),
   dateRange: I(`<rect x="4" y="5" width="16" height="14" stroke-dasharray="2 2"/><path d="M6 12h12M15 9l3 3-3 3"/>`),
   datePriceRange: I(`<rect x="4" y="4" width="16" height="16" stroke-dasharray="2 2"/><path d="M12 18V7M6 12h11"/>`),
+  barCount: I(`<path d="M4 18V10h16v8"/><text x="12" y="8" font-size="7" text-anchor="middle" stroke="none" fill="currentColor">26</text>`),
   rectBox: I(`<rect x="4" y="6" width="16" height="12" rx="1"/>`),
   brush: I(`<path d="M4 18c3-1 4-6 7-6s3 5 6 4 3-6 3-6"/>`)
 };
@@ -1080,7 +1118,7 @@ const NAMES = {
   xabcd: 'XABCD 패턴', cypher: '사이퍼 패턴', abcd: 'ABCD 패턴', trianglePattern: '삼각형 패턴', threeDrives: '쓰리 드라이브 패턴', headShoulders: '헤드 앤 숄더',
   elliottImpulse: '엘리엇 충격파 (12345)', elliottCorrection: '엘리엇 조정파 (ABC)', elliottTriangle: '엘리엇 삼각형 (ABCDE)', elliottDoubleCombo: '엘리엇 이중 조합 (WXY)', elliottTripleCombo: '엘리엇 삼중 조합 (WXYXZ)',
   longPosition: '롱 포지션', shortPosition: '숏 포지션', forecast: '예측',
-  priceRange: '가격 범위', dateRange: '날짜 범위', datePriceRange: '날짜·가격 범위',
+  priceRange: '가격 범위', dateRange: '날짜 범위', datePriceRange: '날짜·가격 범위', barCount: '봉 개수 세기',
   rectBox: '사각형', brush: '펜'
 };
 const HINTS = {
@@ -1132,7 +1170,7 @@ const GROUPS = [
   { id: 'patterns', title: '패턴', tools: ['xabcd', 'cypher', 'abcd', 'trianglePattern', 'threeDrives', 'headShoulders'] },
   { id: 'elliott', title: '엘리엇 파동', tools: ['elliottImpulse', 'elliottCorrection', 'elliottTriangle', 'elliottDoubleCombo', 'elliottTripleCombo'] },
   { id: 'predict', title: '예측', tools: ['longPosition', 'shortPosition', 'forecast'] },
-  { id: 'measure', title: '측정', tools: ['priceRange', 'dateRange', 'datePriceRange'] },
+  { id: 'measure', title: '측정', tools: ['priceRange', 'dateRange', 'datePriceRange', 'barCount'] },
   { id: 'shapes', title: '도형·펜', tools: ['brush', 'rectBox', 'circleShape', 'ellipseShape', 'triangleShape'] },
   { id: 'text', title: '텍스트·메모', tools: ['textTool', 'callout', 'priceLabel', 'priceNote', 'arrowMarkUp', 'arrowMarkDown', 'flagMark'] }
 ];
@@ -1199,6 +1237,7 @@ TOOL_OPTS.arrowMarkUp = TOOL_OPTS.arrowMarkDown = { style: [sel('markSize', '크
 TOOL_OPTS.flagMark = { text: F_TEXT() };
 const POS_OPTS = { style: [chk('alwaysLbl', '라벨 항상 표시 (끄면 선택했을 때만)', false), num('account', '계좌 크기', 1000), sel('riskMode', '리스크 단위', '%', [['%', '% (계좌 대비)'], ['amt', '금액']]), num('risk', '리스크', 1), sel('qtyDp', '수량 소수점', 3, [0, 1, 2, 3, 4, 5, 6, 8].map(v => [v, v + '자리'])), chk('compact', '간단히 표시', false)] };
 TOOL_OPTS.longPosition = TOOL_OPTS.shortPosition = POS_OPTS;
+TOOL_OPTS.barCount = { style: [chk('staple', '꺾쇠 (양 끝 다리)', true), sel('fontSize', '숫자 크기', 14, [10, 12, 14, 16, 20, 24].map(v => [v, v + 'px'])), chk('bold', '숫자 굵게', true)] };
 
 window.TOOLKIT = { DETAIL, FIB_DEF, TOOL_OPTS, TEXT_FIRST, ICONS, NAMES, HINTS, SHORTCUTS, GROUPS, FILLABLE, NO_STYLE, DEFAULT_STYLE, TOOL_DEFAULTS, hexA };
 })();

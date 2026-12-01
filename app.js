@@ -471,10 +471,11 @@ function ichiDraw({ ctx, indicator, xAxis, yAxis, bounding }) {
   const lines = (indicator.styles && indicator.styles.lines) || [];
   const hidA = !!(lines[3] && lines[3].orig), hidB = !!(lines[4] && lines[4].orig);
   const cA = (lines[3] && (lines[3].orig || lines[3].color)) || '#A5D6A7', cB = (lines[4] && (lines[4].orig || lines[4].color)) || '#EF9A9A';
+  const cloudOn = !indicator.extendData || indicator.extendData.cloud !== false;
   const SA = i => i < n ? res[i] && res[i].spanA : fA[i - n], SB = i => i < n ? res[i] && res[i].spanB : fB[i - n];
   const from = Math.max(0, Math.floor(xAxis.convertFromPixel(0)) - 1), to = Math.min(n + fA.length - 1, Math.ceil(xAxis.convertFromPixel(bounding.width)) + 1);
   const upF = hexA(cA, 0.22), dnF = hexA(cB, 0.22);
-  for (let i = from; i < to && !(hidA && hidB); i++) {
+  for (let i = from; i < to && cloudOn && !(hidA && hidB); i++) {
     const a0 = SA(i), b0 = SB(i), a1 = SA(i + 1), b1 = SB(i + 1);
     if (a0 == null || b0 == null || a1 == null || b1 == null) continue;
     const x0 = xAxis.convertToPixel(i), x1 = xAxis.convertToPixel(i + 1);
@@ -1229,7 +1230,7 @@ class Cell {
   drawEvents() {
     return {
       groupId: DRAW_GROUP,
-      onDrawEnd: e => { const id = e.overlay.id, nm = e.overlay.name; setTimeout(() => { this.saveDrawings(); setActiveTool(null); const o = this.chart.getOverlays({ id })[0]; if (o) { showDrawBar(this, o); if (TK.TEXT_FIRST.includes(nm)) openDrawSettings('text'); } }, 0); },
+      onDrawEnd: e => { const id = e.overlay.id, nm = e.overlay.name; if (nm === 'barCount') this.fixBarCount(id); setTimeout(() => { this.saveDrawings(); setActiveTool(null); const o = this.chart.getOverlays({ id })[0]; if (o) { showDrawBar(this, o); if (TK.TEXT_FIRST.includes(nm)) openDrawSettings('text'); } }, 0); },
       onPressedMoveEnd: () => setTimeout(() => this.saveDrawings(), 0),
       onRemoved: e => { if (sel && sel.id === e.overlay.id) hideDrawBar(); if (!this.suppress) setTimeout(() => this.saveDrawings(), 0); },
       // 트뷰처럼: 우클릭 = 작도 메뉴, 더블클릭 = 설정 창, 마우스 휠 클릭 = 삭제
@@ -1309,6 +1310,16 @@ class Cell {
     this.placePriceChip(clientY); this.pchip.classList.add('show');
   }
   hidePriceChip() { clearTimeout(this.chipT); this.chipLive = false; this.pchip.classList.remove('show'); }
+  // 봉 개수 세기: 막대 높이 점(가운데) 붙이기 · 꺾쇠 끄면 높이 맞추기
+  fixBarCount(id) {
+    const o = this.chart.getOverlays({ id })[0]; if (!o || o.points.length < 2) return;
+    const [a, b] = o.points, staple = ((o.extendData?.st?.o) || {}).staple !== false;
+    const list = this.chart.getDataList(), ia = a.dataIndex ?? list.findIndex(x => x.timestamp >= a.timestamp), ib = b.dataIndex ?? list.findIndex(x => x.timestamp >= b.timestamp);
+    const m = Math.round((ia + ib) / 2), ts = list[m] ? list[m].timestamp : Math.round((a.timestamp + b.timestamp) / 2);
+    const yb = o.points[2] && staple ? o.points[2].value : a.value;
+    const pts = [{ timestamp: a.timestamp, value: staple ? a.value : yb }, { timestamp: b.timestamp, value: staple ? b.value : yb }, { timestamp: ts, value: yb }];
+    this.chart.overrideOverlay({ id, points: pts });
+  }
   cancelDrawing() { this.drawings().filter(o => o.currentStep !== -1).forEach(o => this.chart.removeOverlay({ id: o.id })); }
 
   // 지표
@@ -1325,7 +1336,7 @@ class Cell {
         if (x.hide) { x.orig = x.color; x.color = 'rgba(0,0,0,0)'; } delete x.hide; return x;
       }) };
     }
-    if (n === 'ICHI') o.precision = this.pp;
+    if (n === 'ICHI') { o.precision = this.pp; o.extendData = { cloud: this.st.ichiCloud !== false }; }
     if (n === 'NWE') {
       o.precision = this.pp;
       const self = this;
@@ -2044,6 +2055,7 @@ function editSelected(patch) {
   // 이 도구의 다음 작도에도 같은 스타일 (글자 내용·표시 타임프레임은 빼고)
   const keep = { ...st, o: { ...(st.o || {}) } }; delete keep.o.text; delete keep.vis; delete keep.hide;
   LS.set('toolStyle:' + o.name, keep);
+  if (o.name === 'barCount') cell.fixBarCount(id);
   cell.saveDrawings();
   const o2 = cell.chart.getOverlays({ id })[0]; if (o2) showDrawBar(cell, o2);
 }
@@ -2494,6 +2506,7 @@ function renderIndEdit() {
         <select data-lw="${i}">${[1, 2, 3, 4].map(w => `<option value="${w}" ${+s.size === w ? 'selected' : ''}>${w}px</option>`).join('')}</select>
         <select data-ls="${i}">${[['solid', '실선'], ['dashed', '파선'], ['dotted', '점선']].map(([v, t]) => `<option value="${v}" ${(s.line || (s.style === 'dashed' ? ((s.dashedValue || [])[0] <= 2 ? 'dotted' : 'dashed') : 'solid')) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`;
     }).join('')}` : ''}
+    ${n === 'ICHI' ? `<div class="sec">구름</div><label class="pb"><input type="checkbox" id="ichiCloud" ${cell.st.ichiCloud !== false ? 'checked' : ''}> 구름 색칠</label>` : ''}
     ${isSub ? `<div class="sec">기준선 (상단·중단·하단)</div>
       <div class="lvrow"><label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="lvShow" ${lv.show ? 'checked' : ''}> 표시</label>
         ${lv.vals.map((v, i) => `<input type="number" step="any" data-lv="${i}" value="${v}">`).join('')}
@@ -2528,6 +2541,8 @@ $('#indEdit').addEventListener('change', e => {
     const arr = [...$('#indEdit').querySelectorAll('[data-pi]')].map(x => x.type === 'checkbox' ? (x.checked ? 1 : 0) : +x.value).filter(v => !isNaN(v) && v >= 0);
     if (arr.length) cell.st.params[n] = arr;
     saveLayout(); cell.refreshIndicator(n); renderIndEdit();
+  } else if (t.id === 'ichiCloud') {
+    cell.st.ichiCloud = t.checked; saveLayout(); cell.refreshIndicator(n);
   } else if (t.dataset.ls != null) {
     const i = +t.dataset.ls; cell.st.indStyles[n] = cell.st.indStyles[n] || [];
     cell.st.indStyles[n][i] = { ...(cell.st.indStyles[n][i] || {}), line: t.value };
