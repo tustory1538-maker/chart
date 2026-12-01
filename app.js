@@ -1268,7 +1268,7 @@ class Cell {
   restoreDrawings() {
     if (sel && sel.cell === this) hideDrawBar();
     this.removeDrawings();
-    for (const d of LS.get(this.drawKey(), [])) { const pts = d.name === 'barCount' && d.points.length > 2 ? [{ ...d.points[0], value: d.points[2].value }, { ...d.points[1], value: d.points[2].value }] : d.points; this.createDrawing(d.name, { st: d.st, uid: d.uid, opts: { points: pts, onDrawEnd: null, lock: !!(d.lock || L.lockAll) } }); }
+    for (const d of LS.get(this.drawKey(), [])) { const id = this.createDrawing(d.name, { st: d.st, uid: d.uid, opts: { points: d.points, onDrawEnd: null, lock: !!(d.lock || L.lockAll) } }); if (d.name === 'barCount' && d.points.length < 3 && id) this.fixBarCount(id); }
   }
   // 이 종목에 걸린 가격 알림을 차트에 점선으로 (끌어서 가격 수정)
   renderAlertMarks() {
@@ -1310,12 +1310,14 @@ class Cell {
     this.placePriceChip(clientY); this.pchip.classList.add('show');
   }
   hidePriceChip() { clearTimeout(this.chipT); this.chipLive = false; this.pchip.classList.remove('show'); }
-  // 봉 개수 세기: 두 점 높이를 맞춤 (예전 3점짜리도 2점으로)
+  // 봉 개수 세기: 가운데 손잡이(3번째 점) 붙이기
   fixBarCount(id) {
     const o = this.chart.getOverlays({ id })[0]; if (!o || o.points.length < 2) return;
-    const [a, b, m] = o.points, v = m ? m.value : a.value;
-    if (o.points.length === 2 && a.value === b.value) return;
-    this.chart.overrideOverlay({ id, points: [{ timestamp: a.timestamp, value: v }, { timestamp: b.timestamp, value: v }] });
+    const [a, b] = o.points, list = this.chart.getDataList();
+    const ia = a.dataIndex ?? list.findIndex(x => x.timestamp >= a.timestamp), ib = b.dataIndex ?? list.findIndex(x => x.timestamp >= b.timestamp);
+    const m = Math.round((ia + ib) / 2), ts = list[m] ? list[m].timestamp : Math.round((a.timestamp + b.timestamp) / 2);
+    const v = o.points[2] ? o.points[2].value : a.value;
+    this.chart.overrideOverlay({ id, points: [{ timestamp: a.timestamp, value: v }, { timestamp: b.timestamp, value: v }, { timestamp: ts, value: v }] });
   }
   cancelDrawing() { this.drawings().filter(o => o.currentStep !== -1).forEach(o => this.chart.removeOverlay({ id: o.id })); }
 

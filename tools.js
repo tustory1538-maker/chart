@@ -978,20 +978,28 @@ function bcRange(list, i0, i1) {
   for (let i = Math.max(0, Math.min(i0, i1)); i <= Math.min(list.length - 1, Math.max(i0, i1)); i++) { if (list[i].high > H) H = list[i].high; if (list[i].low < Lo) Lo = list[i].low; }
   return H === -Infinity ? null : { H, Lo };
 }
-function bcSnap(P) { // 끄는 중: 막대 높이를 캔들 밖으로
+function bcSnap(P, A, B) { // 끄는 중: 막대 높이를 캔들 밖으로 (A·B: 지금 끄는 점이 반영된 양 끝)
   const cf = (window.TOOL_CTX || {}).chart, ch = typeof cf === 'function' ? cf() : cf; if (!ch || P.length < 2) return;
-  const list = ch.getDataList(), i0 = P[0].dataIndex, i1 = P[1].dataIndex; if (i0 == null || i1 == null) return;
+  A = A || P[0]; B = B || P[1];
+  const list = ch.getDataList();
+  const ix = q => { if (q.dataIndex != null) return q.dataIndex; if (q.timestamp == null || !list.length) return null; let lo = 0, hi = list.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (list[m].timestamp <= q.timestamp) lo = m; else hi = m - 1; } const per = list.length > 1 ? list[1].timestamp - list[0].timestamp : 1; return q.timestamp > list[list.length - 1].timestamp ? list.length - 1 + Math.round((q.timestamp - list[list.length - 1].timestamp) / per) : lo; };
+  const i0 = ix(A), i1 = ix(B); if (i0 == null || i1 == null) return;
   const r = bcRange(list, i0, i1); if (!r) return;
-  const v = P[P.length - 1 === 1 ? 1 : 0].value, top = v >= (r.H + r.Lo) / 2;
+  const v = P[0].value, top = v >= (r.H + r.Lo) / 2;
   const py = ch.convertToPixel({ dataIndex: i0, value: top ? r.H : r.Lo }, { paneId: 'candle_pane' });
   const lim = py && py.y != null ? ch.convertFromPixel([{ x: py.x, y: py.y + (top ? -BC_BAR : BC_BAR) }], { paneId: 'candle_pane' })[0] : null;
   const lv = lim && lim.value != null ? lim.value : (top ? r.H : r.Lo);
   P.forEach(q => { q.value = top ? Math.max(v, lv) : Math.min(v, lv); });
+  if (P[2]) { const m = Math.round((i0 + i1) / 2); P[2].dataIndex = m; if (list[m]) P[2].timestamp = list[m].timestamp; else if (A.timestamp != null && B.timestamp != null) P[2].timestamp = Math.round((A.timestamp + B.timestamp) / 2); }
 }
 reg({
   name: 'barCount', totalStep: 3, needDefaultYAxisFigure: false,
   performEventMoveForDrawing: ({ points: P, performPointIndex: i, performPoint: pt }) => { if (i === 1 && P[0]) { P[0].value = pt.value; bcSnap(P); } },
-  performEventPressedMove: ({ points: P, performPoint: pt }) => { P.forEach(q => { q.value = pt.value; }); bcSnap(P); },
+  // 가운데 손잡이: 위아래(막대 높이·위/아래 모드) · 양 끝: 옆으로만
+  performEventPressedMove: ({ points: P, performPointIndex: i, performPoint: pt }) => {
+    if (P.length < 3 || i === 2) P.forEach(q => { q.value = pt.value; }); else pt.value = P[2].value;
+    bcSnap(P, i === 0 ? pt : P[0], i === 1 ? pt : P[1]);
+  },
   createPointFigures: ({ coordinates: c, overlay: o, chart, xAxis, yAxis }) => {
     if (c.length < 2) return [];
     const st = stOf(o), col = colOf(o), size = +(st.size || 1), lsx = lineStyleOf(o), list = chart.getDataList();
