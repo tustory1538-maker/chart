@@ -970,39 +970,30 @@ const RANGE_EV = { needDefaultXAxisFigure: false, needDefaultYAxisFigure: false,
 reg({ name: 'priceRange', totalStep: 3, ...RANGE_EV, createPointFigures: rangeFigs('price') });
 reg({ name: 'dateRange', totalStep: 3, ...RANGE_EV, createPointFigures: rangeFigs('date') });
 
-// ── 봉 개수 세기 (일목 공부용): 가로 막대 가운데에 봉 수만. 꺾쇠 옵션이면 양 끝 다리를 따로 늘릴 수 있음 ──
-// 점: [0] 왼쪽 다리 끝 · [1] 오른쪽 다리 끝 · [2] 막대 높이(가운데). 꺾쇠를 끄면 셋 다 같은 높이
-const midPt = (a, b) => {
-  const cf = (window.TOOL_CTX || {}).chart, ch = typeof cf === 'function' ? cf() : cf, list = ch ? ch.getDataList() : [];
-  const i0 = a.dataIndex, i1 = b.dataIndex;
-  if (i0 != null && i1 != null) {
-    const m = Math.round((i0 + i1) / 2);
-    const ts = list[m] ? list[m].timestamp : (a.timestamp != null && b.timestamp != null ? Math.round((a.timestamp + b.timestamp) / 2) : undefined);
-    return { dataIndex: m, timestamp: ts };
-  }
-  return { timestamp: Math.round((a.timestamp + b.timestamp) / 2) };
-};
+// ── 봉 개수 세기 (일목 공부용): 가로 막대 가운데에 봉 수만. 꺾쇠면 양 끝 다리가 그 봉 캔들 근처까지 알아서 내려옴 ──
 reg({
   name: 'barCount', totalStep: 3, needDefaultYAxisFigure: false,
   performEventMoveForDrawing: ({ points, performPointIndex: i, performPoint: pt }) => { if (i === 1 && points[0]) pt.value = points[0].value; },
-  performEventPressedMove: ({ points: P, performPointIndex: i, performPoint: pt }) => {
-    if (P.length < 3) { if (i === 1) pt.value = P[0].value; else if (P[1]) P[1].value = pt.value; return; }
-    const T = window.TOOL_CTX || {}, chf = typeof T.chart === 'function' ? T.chart() : T.chart, o = chf && T.selId && chf.getOverlays({ id: T.selId })[0];
-    const staple = o ? OPT(o, 'staple', true) : true;
-    if (!staple) P.forEach(q => { q.value = pt.value; });
-    Object.assign(P[2], midPt(P[0], P[1]));
-  },
-  createPointFigures: ({ coordinates: c, overlay: o, xAxis }) => {
+  performEventPressedMove: ({ points: P, performPoint: pt }) => { P.forEach(q => { q.value = pt.value; }); },
+  createPointFigures: ({ coordinates: c, overlay: o, chart, xAxis, yAxis }) => {
     if (c.length < 2) return [];
     const st = stOf(o), col = colOf(o), size = +(st.size || 1), lsx = lineStyleOf(o);
-    const staple = c.length > 2 && OPT(o, 'staple', true);
-    const yb = staple ? c[2].y : c[0].y, x0 = c[0].x, x1 = c[1].x, mx = (x0 + x1) / 2;
+    const yb = c[0].y, x0 = c[0].x, x1 = c[1].x, mx = (x0 + x1) / 2, GAP = 5;
     const L = (a, b) => ln(a, b, { color: col, size, ...lsx });
     const figs = [L({ x: x0, y: yb }, { x: x1, y: yb })];
-    if (staple) figs.push(L({ x: x0, y: c[0].y }, { x: x0, y: yb }), L({ x: x1, y: c[1].y }, { x: x1, y: yb }));
-    const n = Math.abs(Math.round(idxAt(xAxis, c[1])) - Math.round(idxAt(xAxis, c[0])));
-    const below = staple && (c[0].y + c[1].y) / 2 < yb; // 다리가 위로 뻗으면 숫자는 아래에
-    figs.push(rtext(mx, yb + (below ? 6 : -6), String(n), { color: OPT(o, 'textColor', '') || col, size: +OPT(o, 'fontSize', 14), bold: OPT(o, 'bold', true) }, 'center', below ? 'top' : 'bottom'));
+    const i0 = Math.round(idxAt(xAxis, c[0])), i1 = Math.round(idxAt(xAxis, c[1]));
+    let up = 0, dn = 0;
+    if (OPT(o, 'staple', true) && yAxis) {
+      const list = chart.getDataList();
+      for (const [i, x] of [[i0, x0], [i1, x1]]) {
+        const k = list[i]; if (!k) continue;
+        const yH = yAxis.convertToPixel(k.high), yL = yAxis.convertToPixel(k.low);
+        if (yb < yH - GAP) { figs.push(L({ x, y: yb }, { x, y: yH - GAP })); dn++; }       // 막대가 캔들 위 → 다리 아래로
+        else if (yb > yL + GAP) { figs.push(L({ x, y: yb }, { x, y: yL + GAP })); up++; } // 막대가 캔들 아래 → 다리 위로
+      }
+    }
+    const below = up > dn; // 다리가 위로 뻗으면 숫자는 막대 아래
+    figs.push(rtext(mx, yb + (below ? 6 : -6), String(Math.abs(i1 - i0)), { color: OPT(o, 'textColor', '') || col, size: +OPT(o, 'fontSize', 14), bold: OPT(o, 'bold', true) }, 'center', below ? 'top' : 'bottom'));
     return figs;
   }
 });
