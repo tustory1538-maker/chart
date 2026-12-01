@@ -970,30 +970,44 @@ const RANGE_EV = { needDefaultXAxisFigure: false, needDefaultYAxisFigure: false,
 reg({ name: 'priceRange', totalStep: 3, ...RANGE_EV, createPointFigures: rangeFigs('price') });
 reg({ name: 'dateRange', totalStep: 3, ...RANGE_EV, createPointFigures: rangeFigs('date') });
 
-// ── 봉 개수 세기 (일목 공부용): 가로 막대 가운데에 봉 수만. 꺾쇠면 양 끝 다리가 그 봉 캔들 근처까지 알아서 내려옴 ──
+// ── 봉 개수 세기 (일목 공부용): 영웅문 일목 수치처럼 고가·저가 기준. 막대는 구간 캔들 위(고가 기준) 또는 아래(저가 기준)에만 뜸 ──
+// 위/아래는 막대를 어디에 놓았는지로 정함. 다리는 양 끝 봉의 고가(위) 또는 저가(아래) 바로 앞까지
+const BC_GAP = 5, BC_BAR = 14;
+function bcRange(list, i0, i1) {
+  let H = -Infinity, Lo = Infinity;
+  for (let i = Math.max(0, Math.min(i0, i1)); i <= Math.min(list.length - 1, Math.max(i0, i1)); i++) { if (list[i].high > H) H = list[i].high; if (list[i].low < Lo) Lo = list[i].low; }
+  return H === -Infinity ? null : { H, Lo };
+}
+function bcSnap(P) { // 끄는 중: 막대 높이를 캔들 밖으로
+  const cf = (window.TOOL_CTX || {}).chart, ch = typeof cf === 'function' ? cf() : cf; if (!ch || P.length < 2) return;
+  const list = ch.getDataList(), i0 = P[0].dataIndex, i1 = P[1].dataIndex; if (i0 == null || i1 == null) return;
+  const r = bcRange(list, i0, i1); if (!r) return;
+  const v = P[P.length - 1 === 1 ? 1 : 0].value, top = v >= (r.H + r.Lo) / 2;
+  const py = ch.convertToPixel({ dataIndex: i0, value: top ? r.H : r.Lo }, { paneId: 'candle_pane' });
+  const lim = py && py.y != null ? ch.convertFromPixel([{ x: py.x, y: py.y + (top ? -BC_BAR : BC_BAR) }], { paneId: 'candle_pane' })[0] : null;
+  const lv = lim && lim.value != null ? lim.value : (top ? r.H : r.Lo);
+  P.forEach(q => { q.value = top ? Math.max(v, lv) : Math.min(v, lv); });
+}
 reg({
   name: 'barCount', totalStep: 3, needDefaultYAxisFigure: false,
-  performEventMoveForDrawing: ({ points, performPointIndex: i, performPoint: pt }) => { if (i === 1 && points[0]) pt.value = points[0].value; },
-  performEventPressedMove: ({ points: P, performPoint: pt }) => { P.forEach(q => { q.value = pt.value; }); },
+  performEventMoveForDrawing: ({ points: P, performPointIndex: i, performPoint: pt }) => { if (i === 1 && P[0]) { P[0].value = pt.value; bcSnap(P); } },
+  performEventPressedMove: ({ points: P, performPoint: pt }) => { P.forEach(q => { q.value = pt.value; }); bcSnap(P); },
   createPointFigures: ({ coordinates: c, overlay: o, chart, xAxis, yAxis }) => {
     if (c.length < 2) return [];
-    const st = stOf(o), col = colOf(o), size = +(st.size || 1), lsx = lineStyleOf(o);
-    const yb = c[0].y, x0 = c[0].x, x1 = c[1].x, mx = (x0 + x1) / 2, GAP = 5;
+    const st = stOf(o), col = colOf(o), size = +(st.size || 1), lsx = lineStyleOf(o), list = chart.getDataList();
+    const i0 = Math.round(idxAt(xAxis, c[0])), i1 = Math.round(idxAt(xAxis, c[1])), x0 = c[0].x, x1 = c[1].x, mx = (x0 + x1) / 2;
+    const r = bcRange(list, i0, i1), v = o.points[0].value;
+    const top = r ? v >= (r.H + r.Lo) / 2 : true;
+    let yb = c[0].y;
+    if (r && yAxis) yb = top ? Math.min(yb, yAxis.convertToPixel(r.H) - BC_BAR) : Math.max(yb, yAxis.convertToPixel(r.Lo) + BC_BAR);
     const L = (a, b) => ln(a, b, { color: col, size, ...lsx });
     const figs = [L({ x: x0, y: yb }, { x: x1, y: yb })];
-    const i0 = Math.round(idxAt(xAxis, c[0])), i1 = Math.round(idxAt(xAxis, c[1]));
-    let up = 0, dn = 0;
-    if (OPT(o, 'staple', true) && yAxis) {
-      const list = chart.getDataList();
-      for (const [i, x] of [[i0, x0], [i1, x1]]) {
-        const k = list[i]; if (!k) continue;
-        const yH = yAxis.convertToPixel(k.high), yL = yAxis.convertToPixel(k.low);
-        if (yb < yH - GAP) { figs.push(L({ x, y: yb }, { x, y: yH - GAP })); dn++; }       // 막대가 캔들 위 → 다리 아래로
-        else if (yb > yL + GAP) { figs.push(L({ x, y: yb }, { x, y: yL + GAP })); up++; } // 막대가 캔들 아래 → 다리 위로
-      }
+    if (OPT(o, 'staple', true) && yAxis) for (const [i, x] of [[i0, x0], [i1, x1]]) {
+      const k = list[i]; if (!k) continue;
+      const ye = top ? yAxis.convertToPixel(k.high) - BC_GAP : yAxis.convertToPixel(k.low) + BC_GAP;
+      if (top ? ye > yb : ye < yb) figs.push(L({ x, y: yb }, { x, y: ye }));
     }
-    const below = up > dn; // 다리가 위로 뻗으면 숫자는 막대 아래
-    figs.push(rtext(mx, yb + (below ? 6 : -6), String(Math.abs(i1 - i0)), { color: OPT(o, 'textColor', '') || col, size: +OPT(o, 'fontSize', 14), bold: OPT(o, 'bold', true) }, 'center', below ? 'top' : 'bottom'));
+    figs.push(rtext(mx, yb + (top ? -6 : 6), String(Math.abs(i1 - i0)), { color: OPT(o, 'textColor', '') || col, size: +OPT(o, 'fontSize', 14), bold: OPT(o, 'bold', true) }, 'center', top ? 'bottom' : 'top'));
     return figs;
   }
 });
