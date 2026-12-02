@@ -894,6 +894,7 @@ class Cell {
     } });
     this.el.addEventListener('pointerdown', () => setActive(this.idx), true);
     this.el.addEventListener('mouseleave', () => { if (L.sync.crosshair) cells.forEach(o => o !== this && o.chart.executeAction('onCrosshairChange', null)); });
+    this.cv.addEventListener('pointerdown', () => document.body.classList.add('cvdrag'), true);
     this.cv.addEventListener('pointerdown', e => { this.lastPT = e.pointerType; if (!this.chipLive) this.hidePriceChip(); }, true);
     // 폰에서 꾹 눌러 가격 보기: 메뉴 대신 오른쪽에 작은 '⏰ 알림' 칩 (손 떼고 3초 뒤 사라짐)
     this.pchip = document.createElement('button'); this.pchip.className = 'pchip';
@@ -1231,7 +1232,7 @@ class Cell {
     return {
       groupId: DRAW_GROUP,
       onDrawEnd: e => { const id = e.overlay.id, nm = e.overlay.name; if (nm === 'barCount') this.fixBarCount(id); setTimeout(() => { this.saveDrawings(); setActiveTool(null); const o = this.chart.getOverlays({ id })[0]; if (o) { showDrawBar(this, o); if (TK.TEXT_FIRST.includes(nm)) openDrawSettings('text'); } }, 0); },
-      onPressedMoveEnd: () => setTimeout(() => this.saveDrawings(), 0),
+      onPressedMoveEnd: e => setTimeout(() => { this.saveDrawings(); if (sel && sel.id === e.overlay.id) { const o2 = this.chart.getOverlays({ id: e.overlay.id })[0]; if (o2) placeDrawBar(this, o2); } }, 0),
       onRemoved: e => { if (sel && sel.id === e.overlay.id) hideDrawBar(); if (!this.suppress) setTimeout(() => this.saveDrawings(), 0); },
       // 트뷰처럼: 우클릭 = 작도 메뉴, 더블클릭 = 설정 창, 마우스 휠 클릭 = 삭제
       onRightClick: e => { e.preventDefault && e.preventDefault(); lastOvRC = Date.now(); rcOverlay = { cell: this, id: e.overlay.id }; },
@@ -2022,6 +2023,8 @@ function clearChartSel(cell) { try { cell.chart.getChartStore().setClickOverlayI
   const d = TOOL_CTX.posDrag; if (!d) return; TOOL_CTX.posDrag = null;
   setTimeout(() => cells.forEach(c => c.drawings().forEach(o => { if (/Position$/.test(o.name)) c.chart.overrideOverlay({ id: o.id, extendData: { ...o.extendData } }); })), 0);
 }, true));
+// 차트에서 끄는 동안엔 위에 떠 있는 작도 툴바 등이 마우스를 가로채지 않게
+['pointerup', 'pointercancel'].forEach(t => window.addEventListener(t, () => document.body.classList.remove('cvdrag'), true));
 function setSelId(id) {
   const prev = TOOL_CTX.selId; if (prev === id) return;
   TOOL_CTX.selId = id;
@@ -2043,6 +2046,16 @@ function showDrawBar(cell, o) {
     document.querySelectorAll('#dbSw .sw').forEach(s => s.classList.toggle('on', s.dataset.c.toLowerCase() === st.color.toLowerCase()));
   }
   $('#drawBar').classList.add('show');
+  placeDrawBar(cell, o);
+}
+// 작도 툴바가 손잡이를 가리면 아래로 옮김
+function placeDrawBar(cell, o) {
+  const bar = $('#drawBar'); bar.classList.remove('low');
+  try {
+    const br = bar.getBoundingClientRect(), cr = cell.cv.getBoundingClientRect();
+    const hit = (o.points || []).some(p => { const q = cell.chart.convertToPixel({ timestamp: p.timestamp, dataIndex: p.dataIndex, value: p.value }, { paneId: 'candle_pane' }); if (!q || q.y == null) return false; const x = q.x + cr.left, y = q.y + cr.top; return x > br.left - 14 && x < br.right + 14 && y > br.top - 14 && y < br.bottom + 14; });
+    if (hit) bar.classList.add('low');
+  } catch {}
 }
 function hideDrawBar() { sel = null; $('#drawBar').classList.remove('show'); if (typeof TOOL_CTX !== 'undefined') setSelId(null); }
 function selOverlay() { return sel ? sel.cell.chart.getOverlays({ id: sel.id })[0] : null; }
