@@ -978,28 +978,42 @@ function bcRange(list, i0, i1) {
   for (let i = Math.max(0, Math.min(i0, i1)); i <= Math.min(list.length - 1, Math.max(i0, i1)); i++) { if (list[i].high > H) H = list[i].high; if (list[i].low < Lo) Lo = list[i].low; }
   return H === -Infinity ? null : { H, Lo };
 }
-function bcSnap(P, A, B) { // 끄는 중: 막대 높이를 캔들 밖으로 (A·B: 지금 끄는 점이 반영된 양 끝)
-  const cf = (window.TOOL_CTX || {}).chart, ch = typeof cf === 'function' ? cf() : cf; if (!ch || P.length < 2) return;
-  A = A || P[0]; B = B || P[1];
-  const list = ch.getDataList();
-  const ix = q => { if (q.dataIndex != null) return q.dataIndex; if (q.timestamp == null || !list.length) return null; let lo = 0, hi = list.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (list[m].timestamp <= q.timestamp) lo = m; else hi = m - 1; } const per = list.length > 1 ? list[1].timestamp - list[0].timestamp : 1; return q.timestamp > list[list.length - 1].timestamp ? list.length - 1 + Math.round((q.timestamp - list[list.length - 1].timestamp) / per) : lo; };
-  const i0 = ix(A), i1 = ix(B); if (i0 == null || i1 == null) return;
+const bcChart = () => { const cf = (window.TOOL_CTX || {}).chart; return typeof cf === 'function' ? cf() : cf; };
+function bcIx(list, q) {
+  if (q.dataIndex != null) return q.dataIndex; if (q.timestamp == null || !list.length) return null;
+  let lo = 0, hi = list.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (list[m].timestamp <= q.timestamp) lo = m; else hi = m - 1; }
+  const per = list.length > 1 ? list[1].timestamp - list[0].timestamp : 1;
+  return q.timestamp > list[list.length - 1].timestamp ? list.length - 1 + Math.round((q.timestamp - list[list.length - 1].timestamp) / per) : lo;
+}
+const bcMid = k => (k.high + k.low) / 2;
+// 막대 높이 맞추기. top: 고가 기준(위)/저가 기준(아래) — null이면 놓은 높이로 판단(구간 가운데 기준). exact: 캔들 바로 위/아래에 딱 붙이기
+function bcSnap(P, A, B, top = null, exact = false) {
+  const ch = bcChart(); if (!ch || P.length < 2) return;
+  const list = ch.getDataList(), i0 = bcIx(list, A), i1 = bcIx(list, B); if (i0 == null || i1 == null) return;
   const r = bcRange(list, i0, i1); if (!r) return;
-  const v = P[0].value, top = v >= (r.H + r.Lo) / 2;
-  const py = ch.convertToPixel({ dataIndex: i0, value: top ? r.H : r.Lo }, { paneId: 'candle_pane' });
+  const v = P[0].value; if (top == null) top = v >= (r.H + r.Lo) / 2;
+  const py = ch.convertToPixel({ dataIndex: Math.max(0, Math.min(i0, list.length - 1)), value: top ? r.H : r.Lo }, { paneId: 'candle_pane' });
   const lim = py && py.y != null ? ch.convertFromPixel([{ x: py.x, y: py.y + (top ? -BC_BAR : BC_BAR) }], { paneId: 'candle_pane' })[0] : null;
   const lv = lim && lim.value != null ? lim.value : (top ? r.H : r.Lo);
-  P.forEach(q => { q.value = top ? Math.max(v, lv) : Math.min(v, lv); });
+  const nv = exact ? lv : top ? Math.max(v, lv) : Math.min(v, lv);
+  P.forEach(q => { q.value = nv; }); if (A !== P[0]) A.value = nv; if (B !== P[1]) B.value = nv;
   if (P[2]) { const m = Math.round((i0 + i1) / 2); P[2].dataIndex = m; if (list[m]) P[2].timestamp = list[m].timestamp; else if (A.timestamp != null && B.timestamp != null) P[2].timestamp = Math.round((A.timestamp + B.timestamp) / 2); }
 }
+const bcTopAt = (q, v) => { const ch = bcChart(); if (!ch) return true; const list = ch.getDataList(), i = bcIx(list, q), k = list[Math.max(0, Math.min(list.length - 1, i))]; return k ? v >= bcMid(k) : true; };
 reg({
   name: 'barCount', totalStep: 3, needDefaultYAxisFigure: false,
-  performEventMoveForDrawing: ({ points: P, performPointIndex: i, performPoint: pt }) => { if (i === 1 && P[0]) { P[0].value = pt.value; bcSnap(P); } },
-  // 가운데 손잡이: 위아래(막대 높이·위/아래 모드) · 양 끝: 옆으로만
-  performEventPressedMove: ({ points: P, performPointIndex: i, performPoint: pt }) => {
-    if (P.length < 3 || i === 2) P.forEach(q => { q.value = pt.value; }); else pt.value = P[2].value;
-    bcSnap(P, i === 0 ? pt : P[0], i === 1 ? pt : P[1]);
+  // 그릴 때: 첫 점을 캔들 위쪽에 찍으면 고가 기준, 아래쪽이면 저가 기준. 막대는 구간 캔들 바로 위(아래)에 붙어서 따라옴
+  performEventMoveForDrawing: ({ points: P, performPointIndex: i, performPoint: pt }) => {
+    if (i === 0) { const top = bcTopAt(pt, pt.value); bcSnap([pt, pt], pt, pt, top, true); }
+    else if (i === 1 && P[0]) { const top = bcTopAt(P[0], P[0].value); P[0].value = pt.value; bcSnap(P, P[0], pt, top, true); }
   },
+  // 가운데 손잡이: 위아래로 거리 조절, 캔들 반대편으로 넘기면 고가↔저가 전환 · 양 끝: 옆으로만 (기준은 그대로)
+  performEventPressedMove: ({ points: P, performPointIndex: i, performPoint: pt }) => {
+    if (P.length < 3 || i === 2) { P.forEach(q => { q.value = pt.value; }); bcSnap(P, P[0], P[1]); return; }
+    const other = i === 0 ? P[1] : P[0], v = P[2].value, top = bcTopAt(other, v);
+    pt.value = v; bcSnap(P, i === 0 ? pt : P[0], i === 1 ? pt : P[1], top);
+  },
+
   createPointFigures: ({ coordinates: c, overlay: o, chart, xAxis, yAxis }) => {
     if (c.length < 2) return [];
     const st = stOf(o), col = colOf(o), size = +(st.size || 1), lsx = lineStyleOf(o), list = chart.getDataList();
