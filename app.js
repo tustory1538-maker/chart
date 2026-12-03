@@ -903,6 +903,31 @@ class Cell {
     this.el.addEventListener('pointerdown', () => setActive(this.idx), true);
     this.el.addEventListener('mouseleave', () => { if (L.sync.crosshair) cells.forEach(o => o !== this && o.chart.executeAction('onCrosshairChange', null)); });
     this.cv.addEventListener('pointerdown', () => document.body.classList.add('cvdrag'), true);
+    // 태블릿·폰(손가락·S펜): 차트 라이브러리가 경계선 끌기를 못 받아서 직접 처리
+    const isSep = t => t && t.style && t.style.cursor === 'ns-resize' && t.style.zIndex === '20';
+    let sd = null;
+    this.el.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' || !isSep(e.target)) return;
+      e.preventDefault(); e.stopPropagation();
+      const elTop = this.el.getBoundingClientRect().top, sepY = e.target.getBoundingClientRect().top + e.target.offsetHeight / 2 - elTop;
+      let best = null; // 경계선 바로 아래 보조지표 칸
+      for (const n of this.st.sub) { const ind = this.chart.getIndicators({ name: n })[0]; const sz = ind && this.chart.getSize(ind.paneId); if (!sz) continue; const d = Math.abs(sz.top - sepY); if (!best || d < best.d) best = { d, id: ind.paneId, h: sz.height }; }
+      if (!best || best.d > 30) return;
+      sd = { id: best.id, h0: best.h, y0: e.clientY, pid: e.pointerId };
+      try { e.target.setPointerCapture(e.pointerId); } catch {}
+    }, true);
+    window.addEventListener('pointermove', e => {
+      if (!sd || e.pointerId !== sd.pid) return; e.preventDefault();
+      const max = (this.el.clientHeight || 600) * 0.75;
+      this.chart.setPaneOptions({ id: sd.id, height: Math.round(Math.max(40, Math.min(max, sd.h0 + (sd.y0 - e.clientY)))) });
+    }, { capture: true, passive: false });
+    const sdEnd = e => {
+      if (!sd || e.pointerId !== sd.pid) return; sd = null;
+      const ph = this.st.paneH = this.st.paneH || {};
+      for (const n of this.st.sub) { const ind = this.chart.getIndicators({ name: n })[0]; const sz = ind && this.chart.getSize(ind.paneId); if (sz && sz.height) ph[n] = Math.round(sz.height); }
+      saveLayout();
+    };
+    window.addEventListener('pointerup', sdEnd, true); window.addEventListener('pointercancel', sdEnd, true);
     // 보조지표 칸 경계선을 끌어서 바꾼 높이는 기억 (다시 맞춰지지 않게)
     let sepDrag = false;
     this.el.addEventListener('pointerdown', e => { const t = e.target; sepDrag = !!(t && t.style && t.style.cursor === 'ns-resize' && t.style.zIndex === '20'); }, true);
