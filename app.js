@@ -896,6 +896,22 @@ class Cell {
     this.el.addEventListener('mouseleave', () => { if (L.sync.crosshair) cells.forEach(o => o !== this && o.chart.executeAction('onCrosshairChange', null)); });
     this.cv.addEventListener('pointerdown', () => document.body.classList.add('cvdrag'), true);
     this.cv.addEventListener('pointerdown', e => { this.lastPT = e.pointerType; if (!this.chipLive) this.hidePriceChip(); }, true);
+    // Ctrl + 작도 끌기 → 원래 자리에 복사본을 남기고 끌고 감 (크기·스타일 그대로)
+    let ctrlClone = null;
+    this.cv.addEventListener('pointerdown', e => {
+      ctrlClone = null;
+      if (!(e.ctrlKey || e.metaKey) || e.button !== 0 || activeTool) return;
+      const o = this.hoverOv && this.chart.getOverlays({ id: this.hoverOv })[0];
+      if (!o || o.groupId !== DRAW_GROUP || o.lock) return;
+      ctrlClone = { x: e.clientX, y: e.clientY, name: o.name, st: o.extendData?.st, points: o.points.map(p => ({ timestamp: p.timestamp, value: p.value })) };
+      this.chart.overrideOverlay({ id: o.id, mode: 'normal' }); // Ctrl 자석 때문에 복사본 높이가 틀어지지 않게
+    }, true);
+    this.cv.addEventListener('pointermove', e => {
+      if (!ctrlClone || Math.hypot(e.clientX - ctrlClone.x, e.clientY - ctrlClone.y) < 4) return;
+      const c = ctrlClone; ctrlClone = null;
+      this.createDrawing(c.name, { st: c.st ? JSON.parse(JSON.stringify(c.st)) : undefined, opts: { points: c.points, onDrawEnd: null } });
+    }, true);
+    this.cv.addEventListener('pointerup', e => { const had = ctrlClone !== null || e.ctrlKey || e.metaKey; ctrlClone = null; if (had) setTimeout(applyMagnet, 0); }, true);
     // 폰에서 꾹 눌러 가격 보기: 메뉴 대신 오른쪽에 작은 '⏰ 알림' 칩 (손 떼고 3초 뒤 사라짐)
     this.pchip = document.createElement('button'); this.pchip.className = 'pchip';
     this.pchip.addEventListener('pointerdown', e => e.stopPropagation(), true);
