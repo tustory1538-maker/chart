@@ -1939,6 +1939,9 @@ function initFavBar(bar) {
   const right = $('#right'); if (!right) return;
   const w0 = LS.get('rightW', 0); if (w0) right.style.width = w0 + 'px';
   const h = document.createElement('div'); h.id = 'rResize'; right.appendChild(h);
+  // 좁아지면 이름은 남기고 오른쪽 칸부터 숨김: 거래대금 → 등락
+  const fit = () => { const w = right.getBoundingClientRect().width; right.classList.toggle('nv', w < 345); right.classList.toggle('na', w < 295); };
+  try { new ResizeObserver(fit).observe(right); } catch { window.addEventListener('resize', fit); } fit();
   let d = null;
   h.addEventListener('pointerdown', e => { e.preventDefault(); d = { x: e.clientX, w: right.getBoundingClientRect().width }; h.setPointerCapture(e.pointerId); document.body.classList.add('resizing'); });
   h.addEventListener('pointermove', e => { if (!d) return; const w = Math.max(240, Math.min(Math.min(760, innerWidth - 300), d.w + (d.x - e.clientX))); right.style.width = w + 'px'; });
