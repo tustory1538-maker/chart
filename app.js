@@ -781,6 +781,11 @@ function normSt(st) {
   if (st.fill == null) st.fill = 0.15;
   return st;
 }
+function isLight(c) { // 밝은 색 위엔 어두운 글자
+  const m = /^#?([0-9a-f]{6})/i.exec(c || ''); if (!m) return false;
+  const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return 0.299 * r + 0.587 * g + 0.114 * b > 170;
+}
 function styleFor(st) {
   const c = st.color, s = +st.size, ls = st.line === 'solid' ? 'solid' : 'dashed', dv = st.line === 'dotted' ? [2, 3] : [6, 4], f = st.fill ?? 0.15;
   return {
@@ -790,7 +795,8 @@ function styleFor(st) {
     circle: { color: hexA(c, f), borderColor: c, borderSize: s },
     arc: { color: c, size: s },
     point: { color: c, borderColor: hexA(c, 0.35), activeColor: c, activeBorderColor: hexA(c, 0.35) },
-    text: { backgroundColor: c, borderColor: c, color: '#ffffff' }
+    text: { backgroundColor: c, borderColor: c, color: isLight(c) ? '#131722' : '#ffffff' },
+    rectText: { backgroundColor: c, borderColor: c, color: isLight(c) ? '#131722' : '#ffffff' }
   };
 }
 // 봉 마감까지 남은 시간
@@ -897,6 +903,17 @@ class Cell {
     this.el.addEventListener('pointerdown', () => setActive(this.idx), true);
     this.el.addEventListener('mouseleave', () => { if (L.sync.crosshair) cells.forEach(o => o !== this && o.chart.executeAction('onCrosshairChange', null)); });
     this.cv.addEventListener('pointerdown', () => document.body.classList.add('cvdrag'), true);
+    // 보조지표 칸 경계선을 끌어서 바꾼 높이는 기억 (다시 맞춰지지 않게)
+    let sepDrag = false;
+    this.el.addEventListener('pointerdown', e => { const t = e.target; sepDrag = !!(t && t.style && t.style.cursor === 'ns-resize' && t.style.zIndex === '20'); }, true);
+    window.addEventListener('pointerup', () => {
+      if (!sepDrag) return; sepDrag = false;
+      setTimeout(() => {
+        const ph = this.st.paneH = this.st.paneH || {};
+        for (const n of this.st.sub) { const ind = this.chart.getIndicators({ name: n })[0]; const sz = ind && this.chart.getSize(ind.paneId); if (sz && sz.height) ph[n] = Math.round(sz.height); }
+        saveLayout();
+      }, 50);
+    }, true);
     this.cv.addEventListener('pointerdown', e => { this.lastPT = e.pointerType; if (!this.chipLive) this.hidePriceChip(); }, true);
     // Ctrl + 작도 끌기 → 원래 자리에 복사본을 남기고 끌고 감 (크기·스타일 그대로)
     let ctrlClone = null;
@@ -1568,9 +1585,11 @@ class Cell {
     ids = ids || this.st.sub.map(n => ch.getIndicators({ name: n })[0]?.id);
     const panes = ids.map(id => id && ch.getIndicators({ id })[0]?.paneId).filter(Boolean);
     if (!panes.length) return;
-    const h = this.el.clientHeight || 600;
+    const h = this.el.clientHeight || 600, ph = this.st.paneH || {};
     const each = Math.round(Math.max(60, Math.min(150, (h * 0.5) / panes.length)));
-    panes.forEach(id => ch.setPaneOptions({ id, height: each }));
+    ids.forEach((id, k) => { const ind = id && ch.getIndicators({ id })[0]; if (!ind) return;
+      const want = ph[ind.name] ? Math.max(40, Math.min(h * 0.7, ph[ind.name])) : each;
+      ch.setPaneOptions({ id: ind.paneId, height: Math.round(want) }); });
   }
   refreshIndicator(n) {
     const ind = this.chart.getIndicators({ name: n })[0]; if (!ind) return;
@@ -1914,7 +1933,7 @@ function renderFavBar() {
   if (!bar) { bar = document.createElement('div'); bar.id = 'favBar'; document.body.appendChild(bar); initFavBar(bar); }
   const favs = drawFavs(), show = favBarOn() && favs.length && !document.body.classList.contains('mobile');
   bar.style.display = show ? 'flex' : 'none'; if (!show) return;
-  bar.innerHTML = `<span class="grip" title="옮기기">⋮⋮</span>` + favs.map(t => `<button class="tb ${t === activeTool ? 'on' : ''}" data-tool="${t}" title="${TK.NAMES[t]}${TK.SHORTCUTS[t] ? ' (' + TK.SHORTCUTS[t] + ')' : ''}">${TK.ICONS[t]}</button>`).join('');
+  bar.innerHTML = `<span class="grip" title="옮기기">⋮⋮</span>` + favs.map(t => `<button class="tb ${t === activeTool ? 'on' : ''}" data-tool="${t}" title="${TK.NAMES[t]}${TK.SHORTCUTS[t] ? ' (' + TK.SHORTCUTS[t] + ')' : ''}">${TK.ICONS[t]}</button>`).join('') + `<button class="tb snapBtn tonly ${typeof snapLatch !== 'undefined' && snapLatch ? 'on' : ''}" title="반듯하게 (0·45·90도)">📐</button>`;
   const p = LS.get('favBarPos', null);
   const x = p ? p.x : 56, y = p ? p.y : 52;
   bar.style.left = Math.max(0, Math.min(innerWidth - bar.offsetWidth, x)) + 'px';
@@ -1923,7 +1942,7 @@ function renderFavBar() {
 function initFavBar(bar) {
   let drag = null;
   bar.addEventListener('pointerdown', e => {
-    if (e.target.closest('[data-tool]')) return; // 버튼 말고 손잡이·빈 곳을 잡으면 옮김
+    if (e.target.closest('[data-tool], .snapBtn')) return; // 버튼 말고 손잡이·빈 곳을 잡으면 옮김
     e.preventDefault(); const r = bar.getBoundingClientRect(); drag = { dx: e.clientX - r.left, dy: e.clientY - r.top }; bar.setPointerCapture(e.pointerId);
   });
   bar.addEventListener('pointermove', e => {
@@ -2066,7 +2085,7 @@ window.addEventListener('keydown', e => { if (e.key === 'Shift') TOOL_CTX.shift 
 window.addEventListener('keyup', e => { if (e.key === 'Shift') TOOL_CTX.shift = snapLatch; }, true);
 // 태블릿·폰: 📐 버튼으로 Shift(반듯하게)를 켜둔 채 유지
 let snapLatch = false;
-$('#btnSnap').addEventListener('click', () => { snapLatch = !snapLatch; TOOL_CTX.shift = snapLatch; $('#btnSnap').classList.toggle('on', snapLatch); toast(snapLatch ? '반듯하게 켬' : '반듯하게 끔', 1000); });
+document.addEventListener('click', e => { const b = e.target.closest('.snapBtn'); if (!b) return; e.stopPropagation(); snapLatch = !snapLatch; TOOL_CTX.shift = snapLatch; document.querySelectorAll('.snapBtn').forEach(x => x.classList.toggle('on', snapLatch)); }, true);
 window.addEventListener('pointermove', e => { TOOL_CTX.shift = e.shiftKey || snapLatch; if (ctrlMag !== (e.ctrlKey || e.metaKey) && !(e.ctrlKey || e.metaKey)) setCtrlMag(false); }, true);
 function applyLockUI() { const b = $('#btnLock'); if (b) b.classList.toggle('on', !!L.lockAll); }
 function applyLock() {

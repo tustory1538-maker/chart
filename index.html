@@ -200,7 +200,7 @@
   .fbox .fr span{color:var(--muted)}
   /* ═══ 폰 전용 화면 ═══ */
   @media (pointer:fine){.tonly{display:none!important}}
-  #btnSnap.on{background:var(--accent);color:#fff}
+  .snapBtn.on{background:var(--accent)!important;color:#fff}
   .monly{display:none!important}
   body.mobile .monly{display:revert!important}
   body.mobile #mnav{display:flex!important}
@@ -410,7 +410,6 @@
     <button id="btnGrid" class="donly" title="화면 분할">⊞ 분할</button>
     <button id="btnWl" class="donly">☰ 관심</button>
     <button id="btnAlert" class="donly" title="알림 (Alt+A로 만들기)">⏰ 알림</button>
-    <button id="btnSnap" class="tonly" title="반듯하게 (0·45·90도)">📐</button>
   </div>
   <div id="left"></div>
   <div id="center">
@@ -426,6 +425,7 @@
       <label id="dbFillW" class="stl" title="배경 진하기">▨<input type="range" id="dbFill" min="0" max="0.6" step="0.02"></label>
       <span class="vs"></span>
       <button id="dbSet" title="설정 (더블클릭)">⚙</button>
+      <button class="snapBtn tonly" title="반듯하게 (0·45·90도)">📐</button>
       <button id="dbClone" title="복제">⧉</button>
       <button id="dbAlert" title="이 작도에 알림 걸기">⏰</button>
       <button id="dbDel" title="삭제 (Delete)">🗑</button>
