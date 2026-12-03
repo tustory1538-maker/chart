@@ -1921,7 +1921,7 @@ function renderFavBar() {
 function initFavBar(bar) {
   let drag = null;
   bar.addEventListener('pointerdown', e => {
-    if (!e.target.closest('.grip')) return;
+    if (e.target.closest('[data-tool]')) return; // 버튼 말고 손잡이·빈 곳을 잡으면 옮김
     e.preventDefault(); const r = bar.getBoundingClientRect(); drag = { dx: e.clientX - r.left, dy: e.clientY - r.top }; bar.setPointerCapture(e.pointerId);
   });
   bar.addEventListener('pointermove', e => {
@@ -2057,12 +2057,15 @@ function applyMagnet() {
 function setCtrlMag(v) { if (ctrlMag === v || !L) return; ctrlMag = v; applyMagnet(); }
 window.addEventListener('keydown', e => { if (e.key === 'Control' && !e.repeat) setCtrlMag(true); }, true);
 window.addEventListener('keyup', e => { if (e.key === 'Control') setCtrlMag(false); }, true);
-window.addEventListener('blur', () => { setCtrlMag(false); TOOL_CTX.shift = false; });
+window.addEventListener('blur', () => { setCtrlMag(false); TOOL_CTX.shift = typeof snapLatch !== 'undefined' && snapLatch; });
 // 그리는 중 Shift: 선은 0·45·90도로, 사각형·타원은 정사각형·원으로 고정 (tools.js가 이 값을 봄)
 const TOOL_CTX = window.TOOL_CTX = { shift: false, chart: () => activeCell() && activeCell().chart };
 window.addEventListener('keydown', e => { if (e.key === 'Shift') TOOL_CTX.shift = true; }, true);
-window.addEventListener('keyup', e => { if (e.key === 'Shift') TOOL_CTX.shift = false; }, true);
-window.addEventListener('pointermove', e => { TOOL_CTX.shift = e.shiftKey; if (ctrlMag !== (e.ctrlKey || e.metaKey) && !(e.ctrlKey || e.metaKey)) setCtrlMag(false); }, true);
+window.addEventListener('keyup', e => { if (e.key === 'Shift') TOOL_CTX.shift = snapLatch; }, true);
+// 태블릿·폰: 📐 버튼으로 Shift(반듯하게)를 켜둔 채 유지
+let snapLatch = false;
+$('#btnSnap').addEventListener('click', () => { snapLatch = !snapLatch; TOOL_CTX.shift = snapLatch; $('#btnSnap').classList.toggle('on', snapLatch); toast(snapLatch ? '반듯하게 켬' : '반듯하게 끔', 1000); });
+window.addEventListener('pointermove', e => { TOOL_CTX.shift = e.shiftKey || snapLatch; if (ctrlMag !== (e.ctrlKey || e.metaKey) && !(e.ctrlKey || e.metaKey)) setCtrlMag(false); }, true);
 function applyLockUI() { const b = $('#btnLock'); if (b) b.classList.toggle('on', !!L.lockAll); }
 function applyLock() {
   applyLockUI(); if (L.lockAll) hideDrawBar();

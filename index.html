@@ -37,7 +37,9 @@
   #left{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;align-items:center;padding-top:6px;gap:2px;overflow-y:auto;scrollbar-width:none}
   #left::-webkit-scrollbar{display:none}
   #favBar{position:fixed;z-index:30;display:none;align-items:center;gap:2px;padding:3px 4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.35)}
-  #favBar .grip{cursor:grab;color:var(--muted);padding:0 4px;font-size:12px;letter-spacing:-2px;touch-action:none;user-select:none}
+  #favBar{touch-action:none}
+  #favBar .grip{cursor:grab;color:var(--muted);width:22px;height:32px;display:flex;align-items:center;justify-content:center;font-size:12px;letter-spacing:-2px;touch-action:none;user-select:none}
+  @media (pointer:coarse){#favBar .grip{width:30px;height:38px}}
   #favBar button.tb{width:32px;height:32px;padding:0;display:flex;align-items:center;justify-content:center}
   #favBar svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
   #right{position:relative}
@@ -197,6 +199,8 @@
   .fbox .fr{display:flex;justify-content:space-between;gap:14px;line-height:1.55}
   .fbox .fr span{color:var(--muted)}
   /* ═══ 폰 전용 화면 ═══ */
+  @media (pointer:fine){.tonly{display:none!important}}
+  #btnSnap.on{background:var(--accent);color:#fff}
   .monly{display:none!important}
   body.mobile .monly{display:revert!important}
   body.mobile #mnav{display:flex!important}
@@ -406,6 +410,7 @@
     <button id="btnGrid" class="donly" title="화면 분할">⊞ 분할</button>
     <button id="btnWl" class="donly">☰ 관심</button>
     <button id="btnAlert" class="donly" title="알림 (Alt+A로 만들기)">⏰ 알림</button>
+    <button id="btnSnap" class="tonly" title="반듯하게 (0·45·90도)">📐</button>
   </div>
   <div id="left"></div>
   <div id="center">
