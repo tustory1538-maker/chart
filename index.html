@@ -34,7 +34,18 @@
   #price{font-weight:600;margin-left:6px;min-width:90px}
   #tfs button{padding:5px 6px}
   #btnLayout{max-width:180px;overflow:hidden;text-overflow:ellipsis}
-  #left{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;align-items:center;padding-top:6px;gap:2px;overflow-y:auto}
+  #left{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;align-items:center;padding-top:6px;gap:2px;overflow-y:auto;scrollbar-width:none}
+  #left::-webkit-scrollbar{display:none}
+  #favBar{position:fixed;z-index:30;display:none;align-items:center;gap:2px;padding:3px 4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.35)}
+  #favBar .grip{cursor:grab;color:var(--muted);padding:0 4px;font-size:12px;letter-spacing:-2px;touch-action:none;user-select:none}
+  #favBar button.tb{width:32px;height:32px;padding:0;display:flex;align-items:center;justify-content:center}
+  #favBar svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  #right{position:relative}
+  body.mobile #rResize{display:none}
+  #rResize{position:absolute;left:-3px;top:0;bottom:0;width:6px;cursor:ew-resize;z-index:5}
+  #rResize:hover,body.resizing #rResize{background:var(--accent);opacity:.5}
+  body.resizing{cursor:ew-resize;user-select:none}
+  body.resizing canvas{pointer-events:none}
   #left button.tb{width:34px;height:34px;padding:0;display:flex;align-items:center;justify-content:center;position:relative}
   #left .tg{position:relative;display:flex;align-items:center}
   #left .more{position:absolute;right:-6px;top:50%;transform:translateY(-50%);width:10px;height:22px;padding:0;font-size:11px;color:var(--muted);border-radius:3px;opacity:.6}
@@ -194,7 +205,7 @@
   body.mobile #top{grid-column:1;gap:2px;padding:0 6px}
   body.mobile #left{display:none}
   body.mobile #center{grid-column:1;grid-row:2}
-  body.mobile #right{position:fixed;inset:0;top:calc(46px + env(safe-area-inset-top));bottom:calc(56px + env(safe-area-inset-bottom));width:auto;z-index:40;border:0}
+  body.mobile #right{position:fixed !important;inset:0;width:auto !important;top:calc(46px + env(safe-area-inset-top));bottom:calc(56px + env(safe-area-inset-bottom));width:auto;z-index:40;border:0}
   body.mobile #right .wl-row,body.mobile #right .wl-head{grid-template-columns:1fr 96px 72px 64px 24px;padding:10px 12px;font-size:14px}
   body.mobile #right .wl-head{font-size:12px;padding:6px 14px}
   /* 폰: 분할 칸을 한 화면에 같이 (세로로 쌓기) */

@@ -1889,7 +1889,7 @@ function toggleDrawFav(t) { const f = drawFavs(), i = f.indexOf(t); i >= 0 ? f.s
 function renderLeft() {
   const favs = drawFavs();
   left.innerHTML = `<button id="btnCursor" class="tb" title="커서 (Esc)">${ICO('<path d="M6 3l12 9-5.5 1L16 20l-2.5 1-3-7L6 17z"/>')}</button><div class="sep"></div>` +
-    (favs.length ? favs.map(t => `<div class="tg fav"><button class="tb" data-tool="${t}" title="★ ${TK.NAMES[t]}${TK.SHORTCUTS[t] ? ' (' + TK.SHORTCUTS[t] + ')' : ''}">${TK.ICONS[t]}</button></div>`).join('') + '<div class="sep"></div>' : '') +
+    `<button id="btnFavBar" class="tb ${favBarOn() ? 'on' : ''}" title="즐겨찾기 툴바">${ICO('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>')}</button><div class="sep"></div>` +
     TK.GROUPS.map(g => {
       const t = groupTool(g);
       return `<div class="tg" data-g="${g.id}"><button class="tb" data-tool="${t}" title="${TK.NAMES[t]}${TK.SHORTCUTS[t] ? ' (' + TK.SHORTCUTS[t] + ')' : ''}">${TK.ICONS[t]}</button>${g.tools.length > 1 ? `<button class="more" data-more="${g.id}" title="${g.title} 도구 모두 보기">›</button>` : ''}</div>`;
@@ -1901,13 +1901,55 @@ function renderLeft() {
      <button id="btnObjTree" class="tb" title="작도 목록 (오브젝트 트리)">${ICO('<path d="M4 6h3M4 12h3M4 18h3M10 6h10M10 12h10M10 18h10"/>')}</button>
      <button id="btnClearDraw" class="tb" title="이 종목 작도 전체 삭제">${ICO('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>')}</button>`;
   setActiveTool(activeTool);
+  renderFavBar();
   if (L) { applyMagnetUI(); applyLockUI(); }
   $('#btnHideDraw').classList.toggle('on', drawHidden);
 }
+// 즐겨찾기 작도: 잡고 옮길 수 있는 가로 플로팅 툴바
+const favBarOn = () => LS.get('favBarOn', true);
+function renderFavBar() {
+  let bar = $('#favBar');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'favBar'; document.body.appendChild(bar); initFavBar(bar); }
+  const favs = drawFavs(), show = favBarOn() && favs.length && !document.body.classList.contains('mobile');
+  bar.style.display = show ? 'flex' : 'none'; if (!show) return;
+  bar.innerHTML = `<span class="grip" title="옮기기">⋮⋮</span>` + favs.map(t => `<button class="tb ${t === activeTool ? 'on' : ''}" data-tool="${t}" title="${TK.NAMES[t]}${TK.SHORTCUTS[t] ? ' (' + TK.SHORTCUTS[t] + ')' : ''}">${TK.ICONS[t]}</button>`).join('');
+  const p = LS.get('favBarPos', null);
+  const x = p ? p.x : 56, y = p ? p.y : 52;
+  bar.style.left = Math.max(0, Math.min(innerWidth - bar.offsetWidth, x)) + 'px';
+  bar.style.top = Math.max(0, Math.min(innerHeight - bar.offsetHeight, y)) + 'px';
+}
+function initFavBar(bar) {
+  let drag = null;
+  bar.addEventListener('pointerdown', e => {
+    if (!e.target.closest('.grip')) return;
+    e.preventDefault(); const r = bar.getBoundingClientRect(); drag = { dx: e.clientX - r.left, dy: e.clientY - r.top }; bar.setPointerCapture(e.pointerId);
+  });
+  bar.addEventListener('pointermove', e => {
+    if (!drag) return;
+    bar.style.left = Math.max(0, Math.min(innerWidth - bar.offsetWidth, e.clientX - drag.dx)) + 'px';
+    bar.style.top = Math.max(0, Math.min(innerHeight - bar.offsetHeight, e.clientY - drag.dy)) + 'px';
+  });
+  const end = () => { if (!drag) return; drag = null; LS.set('favBarPos', { x: parseInt(bar.style.left), y: parseInt(bar.style.top) }); };
+  bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
+  bar.addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (!b) return; e.stopPropagation(); closeMenus(); startTool(b.dataset.tool); });
+  window.addEventListener('resize', () => renderFavBar());
+}
+// 관심종목 패널 폭 조절 (왼쪽 가장자리 끌기)
+(() => {
+  const right = $('#right'); if (!right) return;
+  const w0 = LS.get('rightW', 0); if (w0) right.style.width = w0 + 'px';
+  const h = document.createElement('div'); h.id = 'rResize'; right.appendChild(h);
+  let d = null;
+  h.addEventListener('pointerdown', e => { e.preventDefault(); d = { x: e.clientX, w: right.getBoundingClientRect().width }; h.setPointerCapture(e.pointerId); document.body.classList.add('resizing'); });
+  h.addEventListener('pointermove', e => { if (!d) return; const w = Math.max(240, Math.min(Math.min(760, innerWidth - 300), d.w + (d.x - e.clientX))); right.style.width = w + 'px'; });
+  const end = () => { if (!d) return; d = null; document.body.classList.remove('resizing'); LS.set('rightW', Math.round(right.getBoundingClientRect().width)); try { wlPaint(true); } catch {} cells.forEach(c => c.chart.resize()); };
+  h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+  h.addEventListener('dblclick', () => { right.style.width = ''; LS.set('rightW', 0); cells.forEach(c => c.chart.resize()); });
+})();
 let activeTool = null;
 function setActiveTool(name) {
   activeTool = name;
-  left.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === name));
+  document.querySelectorAll('#left [data-tool], #favBar [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === name));
   const cur = left.querySelector('#btnCursor'); if (cur) cur.classList.toggle('on', !name);
   if (typeof drawHint === 'function') drawHint(name);
 }
@@ -1952,7 +1994,7 @@ let flyAt = null;
 function openFly(gid, anchor) {
   const g = TK.GROUPS.find(x => x.id === gid); if (!g) return;
   const m = $('#toolFly'), favs = drawFavs(); flyAt = gid;
-  m.innerHTML = `<div class="t">${g.title} <span class="m">☆ = 맨 위에 고정</span></div>` + g.tools.map(t => `<div class="row fly ${t === activeTool ? 'cur' : ''}" data-fly="${t}"><span class="fi">${TK.ICONS[t]}</span><span style="flex:1">${TK.NAMES[t]}</span><span class="m">${TK.SHORTCUTS[t] || ''}</span><button class="dfav ${favs.includes(t) ? 'on' : ''}" data-dfav="${t}" title="즐겨찾기">${favs.includes(t) ? '★' : '☆'}</button></div>`).join('');
+  m.innerHTML = `<div class="t">${g.title}</div>` + g.tools.map(t => `<div class="row fly ${t === activeTool ? 'cur' : ''}" data-fly="${t}"><span class="fi">${TK.ICONS[t]}</span><span style="flex:1">${TK.NAMES[t]}</span><span class="m">${TK.SHORTCUTS[t] || ''}</span><button class="dfav ${favs.includes(t) ? 'on' : ''}" data-dfav="${t}" title="즐겨찾기">${favs.includes(t) ? '★' : '☆'}</button></div>`).join('');
   closeMenus();
   const r = anchor.getBoundingClientRect();
   m.classList.add('show');
@@ -1982,9 +2024,10 @@ left.addEventListener('click', e => {
   if (b.dataset.more) { const tg = b.closest('.tg'); $('#toolFly').classList.contains('show') ? closeMenus() : openFly(b.dataset.more, tg); return; }
   if (b.dataset.tool) { closeMenus(); startTool(b.dataset.tool); return; }
   if (b.id === 'btnCursor') { cancelDrawing(); hideDrawBar(); return; }
+  if (b.id === 'btnFavBar') { LS.set('favBarOn', !favBarOn()); b.classList.toggle('on', favBarOn()); renderFavBar(); return; }
   if (b.id === 'btnMagnet') {
     L.magnet = { off: 'weak', weak: 'strong', strong: 'off' }[L.magnet]; saveLayout(); applyMagnet();
-    toast({ off: '자석 끔', weak: '약자석: 캔들 근처에서만 고가/저가/시가/종가에 붙어요', strong: '강자석: 항상 가장 가까운 고가/저가/시가/종가에 붙어요' }[L.magnet], 3000);
+    toast({ off: '자석 끔', weak: '약자석', strong: '강자석' }[L.magnet], 1200);
   } else if (b.id === 'btnLock') {
     L.lockAll = !L.lockAll; saveLayout(); applyLock(); toast(L.lockAll ? '모든 작도 잠금' : '작도 잠금 해제');
   } else if (b.id === 'btnHideDraw') toggleHide();
