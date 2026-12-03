@@ -1,3 +1,5 @@
+// 보조지표 칸 경계선 잡는 영역 (원래 7px): PC 13px, 터치 21px
+window.__SEPH = matchMedia('(pointer:coarse)').matches ? 21 : 13;
 (() => {
 'use strict';
 const { init, dispose, registerLocale, registerIndicator } = klinecharts;
@@ -1567,7 +1569,7 @@ class Cell {
     const panes = ids.map(id => id && ch.getIndicators({ id })[0]?.paneId).filter(Boolean);
     if (!panes.length) return;
     const h = this.el.clientHeight || 600;
-    const each = Math.round(Math.max(36, Math.min(110, (h * 0.45) / panes.length)));
+    const each = Math.round(Math.max(60, Math.min(150, (h * 0.5) / panes.length)));
     panes.forEach(id => ch.setPaneOptions({ id, height: each }));
   }
   refreshIndicator(n) {
