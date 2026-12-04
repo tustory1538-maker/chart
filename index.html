@@ -242,8 +242,8 @@
   #mCell{border:1px solid var(--line);font-size:12px}
   .navarr{font-size:22px;line-height:1;padding:3px 7px;color:var(--muted)} .navarr:active{color:var(--accent)}
   body.mobile #symBtn{max-width:40vw;overflow:hidden;text-overflow:ellipsis}
-  .sheet{position:fixed;left:0;right:0;bottom:0;z-index:55;background:var(--panel);border-top:1px solid var(--line);border-radius:14px 14px 0 0;max-height:78vh;overflow-y:auto;padding:8px 12px calc(12px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .2s ease;box-shadow:0 -8px 30px rgba(0,0,0,.4)}
-  .sheet.show{transform:none}
+  .sheet{position:fixed;left:0;right:0;bottom:0;z-index:55;background:var(--panel);border-top:1px solid var(--line);border-radius:14px 14px 0 0;max-height:78vh;overflow-y:auto;padding:8px 12px calc(12px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .2s ease,visibility 0s .2s;visibility:hidden}
+  .sheet.show{transform:none;visibility:visible;transition:transform .2s ease;box-shadow:0 -8px 30px rgba(0,0,0,.4)}
   .sheet .grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:2px auto 8px}
   .sheet h5{margin:12px 2px 6px;font-size:12px;color:var(--muted);font-weight:600}
   .sheet .tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:6px}

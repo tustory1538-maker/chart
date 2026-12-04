@@ -2809,6 +2809,7 @@ $('#setModal').addEventListener('click', e => { if (e.target.id === 'setModal') 
 function applySettings() {
   const s = L.settings;
   document.body.classList.toggle('light', s.theme === 'light');
+  { const tc = document.querySelector('meta[name="theme-color"]'); if (tc) tc.content = document.body.classList.contains('light') ? '#ffffff' : '#131722'; } // 앱 창 맨 위 제목줄 색
   document.documentElement.style.setProperty('--up', s.bodyUp);
   document.documentElement.style.setProperty('--down', s.bodyDown);
   cells.forEach(c => c.applyStyles());
@@ -2948,6 +2949,7 @@ function loadLayout(id) {
   L = readLayout(id);
   updateLayBtn();
   document.body.classList.toggle('light', L.settings.theme === 'light');
+  { const tc = document.querySelector('meta[name="theme-color"]'); if (tc) tc.content = document.body.classList.contains('light') ? '#ffffff' : '#131722'; } // 앱 창 맨 위 제목줄 색
   document.documentElement.style.setProperty('--up', L.settings.bodyUp);
   document.documentElement.style.setProperty('--down', L.settings.bodyDown);
   applyWl();
