@@ -69,7 +69,26 @@ const HIT = () => (matchMedia('(pointer: coarse)').matches ? 12 : 6);
   });
 })();
 
-const reg = t => registerOverlay(Object.assign({ needDefaultPointFigure: true, needDefaultXAxisFigure: true, needDefaultYAxisFigure: true }, t));
+// 채워진 면(사각형·피보나치 띠·채널 배경 등)은 클릭을 통과시킴 → 그 위에서도 화면 끌기·Shift 측정 가능. 테두리·선만 잡힘
+const AREA_KEEP = /^(arrowMark|flagMark|textTool|callout|priceLabel|priceNote|longPosition|shortPosition|tvMeasure|datePriceRange|priceRange|dateRange|barCount)/;
+function passFill(figs) {
+  if (!Array.isArray(figs)) return figs;
+  const out = [];
+  for (const f of figs) {
+    if (!f || f.ignoreEvent) { out.push(f); continue; }
+    const st = f.styles && f.styles.style;
+    if (f.type === 'polygon' && f.attrs && Array.isArray(f.attrs.coordinates)) {
+      out.push({ ...f, ignoreEvent: true });
+      if (st === 'stroke' || st === 'stroke_fill') { const P = f.attrs.coordinates; for (let i = 0; i < P.length; i++) out.push({ type: 'line', attrs: { coordinates: [P[i], P[(i + 1) % P.length]] }, styles: { color: 'rgba(0,0,0,0)', size: 1 } }); }
+    } else if (f.type === 'rect' && st && st !== 'stroke') out.push({ ...f, ignoreEvent: true });
+    else out.push(f);
+  }
+  return out;
+}
+const reg = t => {
+  if (t.createPointFigures && !AREA_KEEP.test(t.name)) { const f = t.createPointFigures; t = { ...t, createPointFigures: a => passFill(f(a)) }; }
+  return registerOverlay(Object.assign({ needDefaultPointFigure: true, needDefaultXAxisFigure: true, needDefaultYAxisFigure: true }, t));
+};
 
 // ═════ 공통: 도구 옵션 · 회전 글자 · 정보 상자 ═════
 const OPT = (o, k, d) => { const v = (stOf(o).o || {})[k]; return v === undefined ? d : v; };
@@ -108,7 +127,7 @@ klinecharts.registerFigure({
   }
 });
 klinecharts.registerFigure({
-  name: 'ellipse2', checkEventOn: (p, a) => { const dx = (p.x - a.x) / (a.rx || 1), dy = (p.y - a.y) / (a.ry || 1); const d = dx * dx + dy * dy; return a.fill ? d <= 1 : Math.abs(d - 1) < 0.15; },
+  name: 'ellipse2', checkEventOn: (p, a) => { const dx = (p.x - a.x) / (a.rx || 1), dy = (p.y - a.y) / (a.ry || 1); return Math.abs(Math.sqrt(dx * dx + dy * dy) - 1) * ((a.rx + a.ry) / 2 || 1) < 6; }, // 테두리만
   draw: (ctx, a, s) => {
     ctx.save(); ctx.beginPath(); ctx.ellipse(a.x, a.y, Math.max(1, a.rx), Math.max(1, a.ry), 0, 0, Math.PI * 2);
     if (s.fill) { ctx.fillStyle = s.fill; ctx.fill(); }
@@ -367,7 +386,7 @@ const FIB_DEF = {
 };
 const fibOf = o => { const f = stOf(o).fib; return f ? { ...FIB_DEF, ...f, levels: f.levels || FIB_DEF.levels } : FIB_DEF; };
 const trimL = v => String(+(+v).toFixed(4));
-registerOverlay({
+reg({
   name: 'fibonacciLine', totalStep: 3, needDefaultPointFigure: true, needDefaultXAxisFigure: true, needDefaultYAxisFigure: true,
   createPointFigures: ({ coordinates: c, overlay: o, chart, yAxis, bounding }) => {
     if (c.length < 2 || !yAxis) return [];
