@@ -1952,11 +1952,13 @@ function renderLeft() {
   $('#btnHideDraw').classList.toggle('on', drawHidden);
 }
 // 즐겨찾기 작도: 잡고 옮길 수 있는 가로 플로팅 툴바
-const favBarOn = () => LS.get('favBarOn', true);
+const favMob = () => matchMedia('(max-width: 760px), (max-height: 500px) and (pointer: coarse)').matches;
+const favBarOn = () => favMob() ? LS.get('favBarOnM', false) : LS.get('favBarOn', true);
+const setFavBarOn = v => LS.set(favMob() ? 'favBarOnM' : 'favBarOn', v);
 function renderFavBar() {
   let bar = $('#favBar');
   if (!bar) { bar = document.createElement('div'); bar.id = 'favBar'; document.body.appendChild(bar); initFavBar(bar); }
-  const favs = drawFavs(), show = favBarOn() && favs.length && !document.body.classList.contains('mobile');
+  const favs = drawFavs(), show = favBarOn() && favs.length;
   bar.style.display = show ? 'flex' : 'none'; if (!show) return;
   bar.innerHTML = `<span class="grip" title="옮기기">⋮⋮</span>` + favs.map(t => `<button class="tb ${t === activeTool ? 'on' : ''}" data-tool="${t}" title="${TK.NAMES[t]}${TK.SHORTCUTS[t] ? ' (' + TK.SHORTCUTS[t] + ')' : ''}">${TK.ICONS[t]}</button>`).join('') + `<button class="tb snapBtn tonly ${typeof snapLatch !== 'undefined' && snapLatch ? 'on' : ''}" title="반듯하게 (0·45·90도)">📐</button>`;
   const p = LS.get('favBarPos', null);
@@ -2073,7 +2075,7 @@ left.addEventListener('click', e => {
   if (b.dataset.more) { const tg = b.closest('.tg'); $('#toolFly').classList.contains('show') ? closeMenus() : openFly(b.dataset.more, tg); return; }
   if (b.dataset.tool) { closeMenus(); startTool(b.dataset.tool); return; }
   if (b.id === 'btnCursor') { cancelDrawing(); hideDrawBar(); return; }
-  if (b.id === 'btnFavBar') { LS.set('favBarOn', !favBarOn()); b.classList.toggle('on', favBarOn()); renderFavBar(); return; }
+  if (b.id === 'btnFavBar') { setFavBarOn(!favBarOn()); b.classList.toggle('on', favBarOn()); renderFavBar(); return; }
   if (b.id === 'btnMagnet') {
     L.magnet = { off: 'weak', weak: 'strong', strong: 'off' }[L.magnet]; saveLayout(); applyMagnet();
     toast({ off: '자석 끔', weak: '약자석', strong: '강자석' }[L.magnet], 1200);
@@ -4207,9 +4209,10 @@ function renderToolSheet() {
   const favs = drawFavs();
   const tbtn = (t, star) => `<button data-st="${t}" class="${t === activeTool ? 'on' : ''}">${TK.ICONS[t]}<span>${TK.NAMES[t]}</span>${star ? `<i class="dfav ${favs.includes(t) ? 'on' : ''}" data-dfav="${t}">${favs.includes(t) ? '★' : '☆'}</i>` : ''}</button>`;
   $('#toolSheet').innerHTML = '<div class="grab"></div>' +
-    `<h5>★ 즐겨찾기</h5>` + (favs.length ? `<div class="tgrid">${favs.map(t => tbtn(t, false)).join('')}</div>` : `<div class="note" style="padding:2px 4px 8px;color:var(--muted);font-size:12px">아래 도구의 ☆를 누르면 여기에 모여요</div>`) +
+    `<h5>★ 즐겨찾기</h5>` + (favs.length ? `<div class="tgrid">${favs.map(t => tbtn(t, false)).join('')}</div>` : '') +
     TK.GROUPS.map(g => `<h5>${g.title}</h5><div class="tgrid">${g.tools.map(t => tbtn(t, true)).join('')}</div>`).join('') +
     `<h5>작도 관리</h5><div class="tgrid">
+      <button data-sa="favbar" class="${favBarOn() ? 'on' : ''}"><span style="font-size:20px">★</span><span>즐겨찾기 툴바${favBarOn() ? ' 끄기' : ' 켜기'}</span></button>
       <button data-sa="magnet" class="${L.magnet !== 'off' ? 'on' : ''}"><span style="font-size:20px">🧲</span><span>자석: ${{ off: '끔', weak: '약', strong: '강' }[L.magnet]}</span></button>
       <button data-sa="lock" class="${L.lockAll ? 'on' : ''}"><span style="font-size:20px">🔒</span><span>${L.lockAll ? '잠금 풀기' : '모두 잠금'}</span></button>
       <button data-sa="hide" class="${drawHidden ? 'on' : ''}"><span style="font-size:20px">👁</span><span>${drawHidden ? '보이기' : '숨기기'}</span></button>
@@ -4223,6 +4226,7 @@ $('#toolSheet').addEventListener('click', e => {
   if (t) { closeSheets(); startTool(t.dataset.st); return; }
   const a = e.target.closest('[data-sa]'); if (!a) return;
   if (a.dataset.sa === 'tree') { closeSheets(); openObjTree(); return; }
+  if (a.dataset.sa === 'favbar') { setFavBarOn(!favBarOn()); renderFavBar(); renderToolSheet(); return; }
   const id = { magnet: 'btnMagnet', lock: 'btnLock', hide: 'btnHideDraw', clear: 'btnClearDraw' }[a.dataset.sa];
   $('#' + id).click();
   renderToolSheet();
@@ -4235,7 +4239,7 @@ function renderMoreSheet() {
     <div class="mrow" data-m="replay">⏪ ${R.on ? '리플레이 종료' : '리플레이'}</div>
     <div class="mrow" data-m="settings">⚙ 차트 설정</div>
     <div class="mrow" data-m="layout">▦ 레이아웃 · <b>${esc(layoutName())}</b></div>
-    <div class="mrow" data-m="grid">⊞ 화면 분할 · ${n}칸 ${n > 1 ? '(칸을 두 번 탭하면 크게)' : ''}</div>
+    <div class="mrow" data-m="grid">⊞ 화면 분할 · ${n}칸</div>
     <div class="mrow" data-m="star">${editList().items.some(w => w.market === activeCell().st.market && w.symbol === activeCell().st.symbol) ? '★ 관심종목에서 빼기' : '☆ 관심종목에 추가'}</div>`;
 }
 $('#moreSheet').addEventListener('click', e => {
@@ -4283,7 +4287,7 @@ $('#hintCancel').addEventListener('click', () => { if (drawHintOn) cancelDrawing
 function applyMobile() {
   document.body.classList.toggle('mobile', isMobile());
   if (!isMobile()) mView = 'chart';
-  renderNav(); applyWl(); updateMobileBar();
+  renderNav(); applyWl(); updateMobileBar(); try { renderFavBar(); } catch {}
   setTimeout(() => cells.forEach(c => { c.chart.resize(); c.fitPanes(); }), 60);
 }
 MQ.addEventListener('change', applyMobile);
