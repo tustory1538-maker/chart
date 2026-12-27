@@ -1110,7 +1110,9 @@ class Cell {
         return;
       }
       if (m.length && m.every(o => o.currentStep === -1)) { this.chart.removeOverlay({ groupId: 'measure' }); e.stopPropagation(); return; }
-      if (e.button === 0 && e.shiftKey && !activeTool && !picking && !m.length && !this.hoverOv) {
+      if (e.button === 0 && e.shiftKey && !activeTool && !picking && !m.length) { // 작도 위에서도 측정 (작도는 안 잡힘)
+        this.hoverOv = null;
+        try { this.chart.getChartStore().setHoverOverlayInfo({ paneId: '', overlay: null, figureType: 'none', figureKey: '', figureIndex: -1, attrsIndex: -1 }); } catch {}
         this.chart.createOverlay({ name: 'tvMeasure', groupId: 'measure', mode: MAGNET[effMagnet()] });
       }
     }, true);
@@ -1291,7 +1293,10 @@ class Cell {
   drawEvents() {
     return {
       groupId: DRAW_GROUP,
-      onDrawEnd: e => { const id = e.overlay.id, nm = e.overlay.name; if (nm === 'barCount') this.fixBarCount(id); setTimeout(() => { this.saveDrawings(); setActiveTool(null); const o = this.chart.getOverlays({ id })[0]; if (o) { showDrawBar(this, o); if (TK.TEXT_FIRST.includes(nm)) openDrawSettings('text'); } }, 0); },
+      onDrawEnd: e => { const id = e.overlay.id, nm = e.overlay.name; if (nm === 'barCount') this.fixBarCount(id);
+        // 펜: 우클릭(PC)하거나 펜 버튼을 다시 누를 때까지 계속 그리기
+        if (nm === 'brush' && activeTool === 'brush') { setTimeout(() => { this.saveDrawings(); if (activeTool === 'brush') this.createDrawing('brush'); }, 0); return; }
+        setTimeout(() => { this.saveDrawings(); setActiveTool(null); const o = this.chart.getOverlays({ id })[0]; if (o) { showDrawBar(this, o); if (TK.TEXT_FIRST.includes(nm)) openDrawSettings('text'); } }, 0); },
       onPressedMoveEnd: e => setTimeout(() => { this.saveDrawings(); if (sel && sel.id === e.overlay.id) { const o2 = this.chart.getOverlays({ id: e.overlay.id })[0]; if (o2) placeDrawBar(this, o2); } }, 0),
       onRemoved: e => { if (sel && sel.id === e.overlay.id) hideDrawBar(); if (!this.suppress) setTimeout(() => this.saveDrawings(), 0); },
       // 트뷰처럼: 우클릭 = 작도 메뉴, 더블클릭 = 설정 창, 마우스 휠 클릭 = 삭제
