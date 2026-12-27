@@ -4241,6 +4241,7 @@ function renderMoreSheet() {
   $('#moreSheet').innerHTML = `<div class="grab"></div>
     <div class="mrow" data-m="alert">⏰ 알림 만들기</div>
     <div class="mrow" data-m="alerts">🔔 알림 목록${AL.list.filter(a => a.on).length ? ` · ${AL.list.filter(a => a.on).length}개 켜짐` : ''}</div>
+    <div class="mrow" data-m="tx">📉 추세 소진 판정판</div>
     <div class="mrow" data-m="replay">⏪ ${R.on ? '리플레이 종료' : '리플레이'}</div>
     <div class="mrow" data-m="settings">⚙ 차트 설정</div>
     <div class="mrow" data-m="layout">▦ 레이아웃 · <b>${esc(layoutName())}</b></div>
@@ -4253,6 +4254,7 @@ $('#moreSheet').addEventListener('click', e => {
   if (m === 'replay') R.on ? exitReplay() : beginPick();
   else if (m === 'alert') openAlertModal();
   else if (m === 'alerts') { setRTab('al'); setView('watch'); }
+  else if (m === 'tx') { if (typeof txToggle === 'function') txToggle(); }
   else if (m === 'settings') openSetModal();
   else if (m === 'layout') setTimeout(() => toggleMenu($('#layMenu'), $('#symBtn'), renderLayMenu), 0);
   else if (m === 'grid') setTimeout(() => toggleMenu($('#gridMenu'), $('#symBtn'), renderGridMenu), 0);
@@ -4315,6 +4317,175 @@ if (MOCK) toast('테스트 모드 (가짜 데이터)');
 window.__startTool = startTool; window.__wl = { setWlPrice, renderWatchlist, autoItems, setWlCur }; window.__AL = AL; window.__feeds = Feeds; window.__alertsChanged = alertsChanged;
 window.__cells = () => cells; window.__L = () => L; window.__sync = Sync;
 Object.defineProperty(window, '__chart', { get: () => activeCell().chart });
+// ───────── 추세 소진 반등 매매론: 다중 시간봉 판정판 + 신호 알림 ─────────
+// 기본값: ADX(DMI) 14 · CCI 20 · 기준 L=37 · 유효 K=50봉
+// 자리: 일·4h·1h·30m(완성봉) 모두 추세 소진(같은 방향) + CCI ≤ -100(롱) / ≥ +100(숏)
+// 준비: 5분 CCI가 최근 3봉 안에 -150~-100(롱) / +100~+150(숏)
+// 방아쇠: 1분 CCI가 -100 위로(롱) / +100 아래로(숏) 다시 들어옴
+const TX = {
+  cfg: Object.assign({ adx: 14, cci: 20, L: 37, K: 50 }, LS.get('txCfg', {})),
+  big: ['1d', '4h', '1h', '30m'], small: ['5m', '1m'],
+  cache: {}, watch: LS.get('txWatch', []), fired: {}, open: false, timer: null, mon: null
+};
+const TF_KO = { '1d': '일봉', '4h': '4시간', '1h': '1시간', '30m': '30분', '5m': '5분', '1m': '1분' };
+
+function txDMI(b, n) {
+  const N = b.length, adx = Array(N).fill(null), pdi = Array(N).fill(null), mdi = Array(N).fill(null);
+  let sT = 0, sP = 0, sM = 0, sDX = 0, cDX = 0, a = null;
+  for (let i = 1; i < N; i++) {
+    const h = b[i].high, l = b[i].low, pc = b[i - 1].close, up = h - b[i - 1].high, dn = b[i - 1].low - l;
+    const T = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)), P = up > dn && up > 0 ? up : 0, M = dn > up && dn > 0 ? dn : 0;
+    if (i <= n) { sT += T / n; sP += P / n; sM += M / n; if (i < n) continue; }
+    else { sT = (sT * (n - 1) + T) / n; sP = (sP * (n - 1) + P) / n; sM = (sM * (n - 1) + M) / n; }
+    const p = sT ? 100 * sP / sT : 0, m = sT ? 100 * sM / sT : 0, dx = p + m ? 100 * Math.abs(p - m) / (p + m) : 0;
+    pdi[i] = p; mdi[i] = m;
+    if (a == null) { sDX += dx; cDX++; if (cDX === n) { a = sDX / n; adx[i] = a; } }
+    else { a = (a * (n - 1) + dx) / n; adx[i] = a; }
+  }
+  return { adx, pdi, mdi };
+}
+function txCCI(b, n) {
+  const N = b.length, out = Array(N).fill(null), tp = b.map(x => (x.high + x.low + x.close) / 3);
+  for (let i = n - 1; i < N; i++) {
+    let s = 0; for (let j = i - n + 1; j <= i; j++) s += tp[j];
+    const ma = s / n; let md = 0; for (let j = i - n + 1; j <= i; j++) md += Math.abs(tp[j] - ma); md /= n;
+    out[i] = md ? (tp[i] - ma) / (0.015 * md) : 0;
+  }
+  return out;
+}
+// 네 가지 확인
+function txExhaust(d, e, L, K) {
+  const { adx, pdi, mdi } = d;
+  if (e < 0 || adx[e] == null) return { st: 'na' };
+  if (adx[e] >= L) return { st: 'strong', adx: adx[e] };
+  let j = e - 1; while (j >= 0 && adx[j] != null && adx[j] < L) j--;
+  if (j < 0 || adx[j] == null) return { st: 'none', adx: adx[e] };
+  const since = e - j;
+  if (since > K) return { st: 'old', adx: adx[e], since };
+  let s = j, p = j; while (s - 1 >= 0 && adx[s - 1] != null && adx[s - 1] >= L) { s--; if (adx[s] > adx[p]) p = s; }
+  return { st: 'ex', adx: adx[e], since, side: mdi[p] > pdi[p] ? 'long' : 'short' };
+}
+async function txBars(market, symbol, tf, maxAge) {
+  const k = market + ':' + symbol + ':' + tf, c = TX.cache[k];
+  if (c && Date.now() - c.t < maxAge) return c.bars;
+  const bars = await fetchKlines(market, symbol, tf, { limit: tf === '1m' || tf === '5m' ? 150 : 400 });
+  TX.cache[k] = { t: Date.now(), bars };
+  return bars;
+}
+async function txEval(market, symbol) {
+  const { adx: na, cci: nc, L, K } = TX.cfg, now = Date.now(), rows = {};
+  for (const tf of TX.big) {
+    const b = await txBars(market, symbol, tf, 60000);
+    const last = b[b.length - 1], e = last && last.timestamp + TFS[tf][1] > now ? b.length - 2 : b.length - 1; // 완성봉
+    const ex = txExhaust(txDMI(b, na), e, L, K), cc = txCCI(b, nc)[e];
+    rows[tf] = { ...ex, cci: cc };
+  }
+  for (const tf of TX.small) {
+    const b = await txBars(market, symbol, tf, tf === '1m' ? 4000 : 8000), cc = txCCI(b, nc), N = b.length;
+    rows[tf] = { cci: cc[N - 1], prev: cc[N - 2], last3: [cc[N - 1], cc[N - 2], cc[N - 3]], bar: b[N - 1] };
+  }
+  const sig = side => {
+    const s = side === 'long' ? 1 : -1;
+    const spot = TX.big.every(tf => rows[tf].st === 'ex' && rows[tf].side === side && rows[tf].cci != null && rows[tf].cci * s <= -100);
+    const prep = rows['5m'].last3.some(v => v != null && v * s <= -100 && v * s >= -150);
+    const r1 = rows['1m'], fire = r1.prev != null && r1.cci != null && r1.prev * s <= -100 && r1.cci * s > -100;
+    return { spot, prep, fire, all: spot && prep && fire };
+  };
+  return { rows, long: sig('long'), short: sig('short'), price: rows['1m'].bar && rows['1m'].bar.close, t: now };
+}
+
+// ── 판정판 ──
+function txPanel() {
+  let p = $('#txPanel'); if (p) return p;
+  p = document.createElement('div'); p.id = 'txPanel'; document.body.appendChild(p);
+  const pos = LS.get('txPos', null); if (pos) { p.style.left = pos.x + 'px'; p.style.top = pos.y + 'px'; p.style.right = 'auto'; }
+  let d = null;
+  p.addEventListener('pointerdown', e => { if (!e.target.closest('.txh') || e.target.closest('button')) return; const r = p.getBoundingClientRect(); d = { dx: e.clientX - r.left, dy: e.clientY - r.top }; p.setPointerCapture(e.pointerId); });
+  p.addEventListener('pointermove', e => { if (!d) return; p.style.right = 'auto'; p.style.left = Math.max(0, Math.min(innerWidth - p.offsetWidth, e.clientX - d.dx)) + 'px'; p.style.top = Math.max(0, Math.min(innerHeight - 40, e.clientY - d.dy)) + 'px'; });
+  const end = () => { if (!d) return; d = null; LS.set('txPos', { x: parseInt(p.style.left), y: parseInt(p.style.top) }); };
+  p.addEventListener('pointerup', end); p.addEventListener('pointercancel', end);
+  p.addEventListener('click', e => {
+    const b = e.target.closest('[data-tx]'); if (!b) return;
+    const st = activeCell().st, k = st.market + ':' + st.symbol;
+    if (b.dataset.tx === 'close') txToggle(false);
+    else if (b.dataset.tx === 'watch') {
+      const i = TX.watch.findIndex(w => w.market + ':' + w.symbol === k);
+      if (i >= 0) TX.watch.splice(i, 1); else { TX.watch.push({ market: st.market, symbol: st.symbol }); askNotifyPermission(); }
+      LS.set('txWatch', TX.watch); txMonitor(); txRender(TX.last);
+    } else if (b.dataset.tx === 'cfg') { p.classList.toggle('cfg'); }
+  });
+  p.addEventListener('change', e => {
+    const k = e.target.dataset.txc; if (!k) return;
+    const v = Math.max(1, Math.round(+e.target.value || 0)); TX.cfg[k] = v; LS.set('txCfg', TX.cfg); TX.cache = {}; txTick();
+  });
+  return p;
+}
+function txRender(res) {
+  const p = txPanel(), st = activeCell().st, k = st.market + ':' + st.symbol;
+  const watching = TX.watch.some(w => w.market + ':' + w.symbol === k);
+  const f = v => v == null ? '—' : (Math.abs(v) >= 100 ? Math.round(v) : v.toFixed(1));
+  const exTxt = r => r.st === 'ex' ? `<b class="${r.side}">${r.side === 'long' ? '롱' : '숏'} 소진</b> <span class="m">${r.since}봉 전</span>` : r.st === 'strong' ? '<span class="m">추세 진행 중</span>' : r.st === 'old' ? `<span class="m">${r.since}봉 지남</span>` : r.st === 'na' ? '<span class="m">—</span>' : '<span class="m">강한 추세 없음</span>';
+  const chk = b => b ? '<b class="ok">✓</b>' : '<span class="m">✗</span>';
+  let body = '';
+  if (!res) body = `<div class="m" style="padding:10px">계산 중…</div>`;
+  else {
+    const R = res.rows;
+    body = `<table><tr><th>시간봉</th><th>ADX</th><th>상태</th><th>CCI</th></tr>` +
+      TX.big.map(tf => `<tr><td>${TF_KO[tf]}</td><td>${f(R[tf].adx)}</td><td>${exTxt(R[tf])}</td><td class="${R[tf].cci <= -100 ? 'long' : R[tf].cci >= 100 ? 'short' : ''}">${f(R[tf].cci)}</td></tr>`).join('') +
+      TX.small.map(tf => `<tr><td>${TF_KO[tf]}</td><td></td><td></td><td class="${R[tf].cci <= -100 ? 'long' : R[tf].cci >= 100 ? 'short' : ''}">${f(R[tf].cci)}</td></tr>`).join('') + `</table>` +
+      ['long', 'short'].map(sd => { const s = res[sd]; return `<div class="txs ${s.all ? 'hit ' + sd : ''}"><b class="${sd}">${sd === 'long' ? '롱' : '숏'}</b> 자리 ${chk(s.spot)} 준비 ${chk(s.prep)} 방아쇠 ${chk(s.fire)}</div>`; }).join('');
+  }
+  p.innerHTML = `<div class="txh"><b>추세 소진</b> <span class="m">${esc(symShow(st.market, st.symbol))}</span><span style="flex:1"></span>
+      <button data-tx="watch" class="${watching ? 'on' : ''}" title="이 종목 신호 알림">🔔</button><button data-tx="cfg" title="설정">⚙</button><button data-tx="close" title="닫기">✕</button></div>
+    <div class="txc">${[['adx', 'ADX'], ['cci', 'CCI'], ['L', '기준 L'], ['K', '유효 K']].map(([k2, t]) => `<label>${t} <input type="number" data-txc="${k2}" value="${TX.cfg[k2]}"></label>`).join('')}</div>${body}`;
+}
+async function txTick() {
+  if (!TX.open) return;
+  const st = activeCell().st, key = st.market + ':' + st.symbol;
+  try { const r = await txEval(st.market, st.symbol); if (activeCell().st.market + ':' + activeCell().st.symbol !== key) return; TX.last = r; txRender(r); txCheck(st.market, st.symbol, r); }
+  catch { if (!TX.last) txRender(null); }
+}
+function txToggle(on) {
+  TX.open = on == null ? !TX.open : on; LS.set('txOpen', TX.open);
+  const p = txPanel(); p.style.display = TX.open ? '' : 'none';
+  document.querySelectorAll('#btnTx').forEach(b => b.classList.toggle('on', TX.open));
+  clearInterval(TX.timer);
+  if (TX.open) { TX.last = null; txRender(null); txTick(); TX.timer = setInterval(txTick, 5000); }
+}
+// 신호 알림 (1분봉 하나에 한 번)
+function txCheck(market, symbol, r) {
+  if (!TX.watch.some(w => w.market === market && w.symbol === symbol)) return;
+  for (const sd of ['long', 'short']) {
+    if (!r[sd].all) continue;
+    const bt = r.rows['1m'].bar ? r.rows['1m'].bar.timestamp : 0, k = market + ':' + symbol + ':' + sd;
+    if (TX.fired[k] === bt) continue; TX.fired[k] = bt;
+    const a = { id: 'tx-' + k, market, symbol, tf: '1m', msg: `추세 소진 ${sd === 'long' ? '롱' : '숏'} 신호 (자리·준비·방아쇠)`, freq: 'every', sound: true };
+    fireAlert(a, { timestamp: bt, close: r.price });
+  }
+}
+function txMonitor() {
+  clearInterval(TX.mon);
+  if (!TX.watch.length) return;
+  const run = async () => {
+    const cur = activeCell().st;
+    for (const w of TX.watch) {
+      if (TX.open && w.market === cur.market && w.symbol === cur.symbol) continue; // 판정판이 이미 보고 있음
+      try { txCheck(w.market, w.symbol, await txEval(w.market, w.symbol)); } catch {}
+    }
+  };
+  run(); TX.mon = setInterval(run, 10000);
+}
+// 버튼
+(() => {
+  const top = $('#btnAlert');
+  if (top) { const b = document.createElement('button'); b.id = 'btnTx'; b.className = 'donly'; b.title = '추세 소진 판정판'; b.textContent = '📉 소진'; top.after(b); b.addEventListener('click', () => txToggle()); }
+  if (LS.get('txOpen', false)) setTimeout(() => txToggle(true), 1500);
+  txMonitor();
+  // 종목 바뀌면 바로 다시 계산
+  let lastKey = '';
+  setInterval(() => { const st = activeCell().st, k = st.market + ':' + st.symbol; if (k !== lastKey) { lastKey = k; if (TX.open) { TX.last = null; txRender(null); txTick(); } } }, 700);
+})();
+window.__tx = { TX, txToggle, txExhaust, txDMI, txCCI, txEval };
 })();
 
 // 폰은 세로 고정(매니페스트), 태블릿은 회전 허용
