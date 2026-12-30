@@ -1583,17 +1583,18 @@ $('#tfs').onclick = e => { const tf = e.target.dataset.tf; if (tf) changeTf(tf);
 function startReplay(T) {
   replayPause();
   R.on = true; R.T = T; R.id++;
-  $('#replayBar').classList.add('show'); $('#rpBadge').style.display = 'inline-block';
-  $('#btnReplay').classList.add('on');
+  rpShow(true); $('#rpBadge').style.display = 'inline-block';
   document.title = `[리플레이] ${activeCell().st.symbol}`;
   cells.forEach(c => c.chart.setDataLoader(c.replayLoader));
   updateReplayUI();
 }
 function exitReplay() {
-  replayPause();
+  replayPause(); endPick(); rpSeq++;
+  const was = R.on;
+  rpShow(false);
+  if (!was) return;
   R.on = false; R.id++;
-  $('#replayBar').classList.remove('show'); $('#rpBadge').style.display = 'none';
-  $('#btnReplay').classList.remove('on');
+  $('#rpBadge').style.display = 'none';
   cells.forEach(c => c.chart.setDataLoader(c.liveLoader));
 }
 function replayStep() {
@@ -1614,38 +1615,120 @@ function replayPlay() {
   R.timer = setInterval(replayStep, 1000 / +$('#rpSpeed').value);
 }
 function replayPause() { R.playing = false; $('#rpPlay').textContent = '▶'; clearInterval(R.timer); }
-function updateReplayUI() { $('#rpTime').textContent = fmtTime(R.T - 1); }
-
-let picking = false;
-function beginPick() {
-  picking = true; replayPause();
-  $('#hintText').textContent = '리플레이';
-  const d = new Date(Date.now() - 7 * 864e5 + 9 * 36e5).toISOString().slice(0, 16);
-  $('#hintExtra').innerHTML = `<input type="datetime-local" id="rpDate" value="${d}"><button id="rpGo">시작</button>`;
-  $('#rpGo').onclick = () => { const v = $('#rpDate').value; if (!v) return; endPick(); startReplay(new Date(v + ':00+09:00').getTime()); };
-  $('#hint').classList.add('show');
+function updateReplayUI() {
+  $('#rpTime').textContent = R.on ? fmtTime(R.T - 1) : '';
+  ['#rpPlay', '#rpStep', '#rpSpeed'].forEach(q => { $(q).disabled = !R.on; });
 }
-function endPick() { picking = false; $('#hint').classList.remove('show'); }
+let rpOpen = false, rpSeq = 0;
+function rpShow(on) { rpOpen = on; $('#center').classList.toggle('rp', on); $('#btnReplay').classList.toggle('on', on); if (!on) rpCalShow(false); }
+
+// 시작 시점 고르기: 차트 클릭 · 랜덤 · 달력
+let picking = false;
+function rpMark() { document.querySelectorAll('#rpModes button').forEach(b => b.classList.toggle('on', b.dataset.rm === 'click' ? picking : b.dataset.rm === 'cal' && $('#rpCal').classList.contains('show'))); }
+function beginPick() { rpSeq++; replayPause(); rpCalShow(false); picking = true; rpShow(true); updateReplayUI(); rpMark(); }
+function endPick() { picking = false; rpMark(); }
+// 이 종목·타임프레임에서 받을 수 있는 첫 봉 시각
+const rpFirstMap = {};
+async function rpFirst(market, symbol, tf) {
+  const key = market === 'hl' ? [market, symbol, tf].join('|') : market + '|' + symbol;
+  if (rpFirstMap[key]) return rpFirstMap[key];
+  const b = market === 'hl'
+    ? await fetchKlines(market, symbol, tf, { startTime: Math.max(0, Date.now() - 5000 * TFS[tf][1] / HL_TF[tf][1]), limit: 5000 })
+    : await fetchKlines(market, symbol, '1d', { startTime: 0, limit: 1 });
+  if (!b.length) throw new Error('데이터 없음');
+  return (rpFirstMap[key] = b[0].timestamp);
+}
+async function replayRandom() {
+  const seq = ++rpSeq, st = activeCell().st, ms = activeCell().ms;
+  replayPause(); endPick(); rpCalShow(false);
+  try {
+    const first = await rpFirst(st.market, st.symbol, st.tf);
+    if (seq !== rpSeq) return;
+    const n = Math.floor((Date.now() - first) / ms), pad = Math.min(200, Math.floor(n / 4)); // 앞뒤로 볼 봉을 남김
+    const T = first + (pad + Math.floor(Math.random() * Math.max(1, n - pad * 2))) * ms;
+    startReplay(Math.floor(T / ms) * ms);
+  } catch (e) { if (seq === rpSeq) toast('데이터 로드 실패: ' + e.message, 4000); }
+}
+// 달력 (날짜는 한국시간)
+const KST_MS = 9 * 36e5, rpIso = ts => new Date(ts + KST_MS).toISOString();
+let calY = 0, calM = 0, calMin = 0;
+function rpCalShow(on) { $('#rpCal').classList.toggle('show', on); rpMark(); }
+async function rpCalOpen() {
+  const seq = ++rpSeq;
+  replayPause(); endPick();
+  const iso = rpIso(R.on ? R.T : Date.now() - 7 * 864e5);
+  $('#rpCalD').value = iso.slice(0, 10); $('#rpCalT').value = R.on ? iso.slice(11, 16) : '00:00';
+  $('#rpCalD').classList.remove('bad'); $('#rpCalT').classList.remove('bad');
+  calY = +iso.slice(0, 4); calM = +iso.slice(5, 7) - 1; calMin = 0;
+  rpCalDraw(); rpCalShow(true);
+  if (!isMobile() && matchMedia('(pointer:fine)').matches) { $('#rpCalD').focus(); $('#rpCalD').select(); }
+  const st = activeCell().st;
+  try { const f = await rpFirst(st.market, st.symbol, st.tf); if (seq === rpSeq) { calMin = f; rpCalDraw(); } } catch {}
+}
+function rpCalDraw() {
+  $('#rpCal .nav b').textContent = `${calY}년 ${calM + 1}월`;
+  const lead = new Date(Date.UTC(calY, calM, 1)).getUTCDay(), len = new Date(Date.UTC(calY, calM + 1, 0)).getUTCDate(), sel = rpParseD($('#rpCalD').value);
+  let h = [...'일월화수목금토'].map(d => `<span>${d}</span>`).join('') + '<i></i>'.repeat(lead);
+  for (let d = 1; d <= len; d++) {
+    const u = Date.UTC(calY, calM, d), t = u - KST_MS;
+    h += `<button data-d="${u}" class="${u === sel ? 'sel' : ''}" ${t > Date.now() || t + 864e5 <= calMin ? 'disabled' : ''}>${d}</button>`;
+  }
+  $('#rpCal .days').innerHTML = h;
+}
+function rpParseD(v) { // 2026-12-27 · 20261227 · 261227 → UTC 자정
+  const p = v.trim().split(/[^0-9]+/).filter(Boolean); let y, m, d;
+  if (p.length === 3) [y, m, d] = p.map(Number);
+  else { const s = p.join(''); if (s.length !== 8 && s.length !== 6) return null; y = +s.slice(0, -4); m = +s.slice(-4, -2); d = +s.slice(-2); }
+  if (y < 100) y += 2000;
+  const u = Date.UTC(y, m - 1, d), c = new Date(u);
+  return c.getUTCFullYear() === y && c.getUTCMonth() === m - 1 && c.getUTCDate() === d ? u : null;
+}
+function rpParseT(v) { // 9 · 09:30 · 0930 → ms
+  v = v.trim(); if (!v) return 0;
+  let h, m; const p = v.split(/[^0-9]+/).filter(Boolean);
+  if (p.length === 2) [h, m] = p.map(Number);
+  else if (p.length === 1 && p[0].length <= 2) { h = +p[0]; m = 0; }
+  else if (p.length === 1 && p[0].length <= 4) { h = +p[0].slice(0, -2); m = +p[0].slice(-2); }
+  else return null;
+  return h < 24 && m < 60 ? (h * 60 + m) * 6e4 : null;
+}
+function rpCalGo() {
+  const u = rpParseD($('#rpCalD').value), t = rpParseT($('#rpCalT').value), T = u == null || t == null ? null : u - KST_MS + t;
+  const badD = u == null || (T != null && (T > Date.now() || T <= calMin));
+  $('#rpCalD').classList.toggle('bad', badD); $('#rpCalT').classList.toggle('bad', t == null);
+  if (badD || t == null) return;
+  document.activeElement && document.activeElement.blur();
+  rpSeq++; rpCalShow(false); startReplay(T);
+}
+$('#rpModes').onclick = e => {
+  const m = e.target.dataset.rm; if (!m) return;
+  if (m === 'click') { if (picking) endPick(); else beginPick(); }
+  else if (m === 'random') replayRandom();
+  else if ($('#rpCal').classList.contains('show')) rpCalShow(false); else rpCalOpen();
+};
+$('#rpCal .nav').onclick = e => { const n = +e.target.dataset.nav; if (!n) return; const d = new Date(Date.UTC(calY, calM + n, 1)); calY = d.getUTCFullYear(); calM = d.getUTCMonth(); rpCalDraw(); };
+$('#rpCal .days').onclick = e => { const u = +e.target.dataset.d; if (!e.target.dataset.d) return; $('#rpCalD').value = new Date(u).toISOString().slice(0, 10); rpCalGo(); };
+$('#rpCalD').oninput = () => { const u = rpParseD($('#rpCalD').value); $('#rpCalD').classList.remove('bad'); if (u != null) { const d = new Date(u); calY = d.getUTCFullYear(); calM = d.getUTCMonth(); } rpCalDraw(); };
+$('#rpCalT').oninput = () => $('#rpCalT').classList.remove('bad');
+$('#rpCal').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') rpCalGo(); else if (e.key === 'Escape') rpCalShow(false); });
+$('#rpCalGo').onclick = rpCalGo;
 let downPos = null;
 $('#grid').addEventListener('pointerdown', e => { downPos = [e.clientX, e.clientY]; }, true);
 $('#grid').addEventListener('pointerup', e => {
   if (!picking || !downPos) return;
   if (Math.hypot(e.clientX - downPos[0], e.clientY - downPos[1]) > 5) return;
   const cell = cells.find(c => c.el.contains(e.target)); if (!cell) return;
-  const ch = cell.crosshair; if (!ch || ch.x == null) return;
-  const pt = cell.chart.convertFromPixel([{ x: ch.x, y: ch.y ?? 0 }], { paneId: ch.paneId || 'candle_pane' })[0] || {};
+  const pt = cell.chart.convertFromPixel([{ x: e.clientX - cell.cv.getBoundingClientRect().left, y: 0 }], { paneId: 'candle_pane' })[0] || {}; // 터치는 십자선이 없어서 누른 위치로
   const list = cell.chart.getDataList();
   const k = list[Math.min(Math.max(pt.dataIndex ?? -1, 0), list.length - 1)];
   if (!k) return;
   endPick();
   startReplay(k.timestamp + cell.ms);
 }, true);
-$('#hintCancel').onclick = endPick;
-$('#btnReplay').onclick = () => { if (R.on) exitReplay(); else beginPick(); };
+$('#btnReplay').onclick = () => { if (rpOpen) exitReplay(); else beginPick(); };
 $('#rpPlay').onclick = () => R.playing ? replayPause() : replayPlay();
 $('#rpStep').onclick = () => { replayPause(); replayStep(); };
 $('#rpSpeed').onchange = () => { if (R.playing) replayPlay(); };
-$('#rpPick').onclick = beginPick;
 $('#rpExit').onclick = () => exitReplay();
 
 // ───────── 종목 검색 패널 ─────────
@@ -2283,7 +2366,7 @@ function onKey(e) {
   if (isTyping(e)) return;
   const code = e.code, k = e.key, ctrl = e.ctrlKey || e.metaKey, pd = () => e.preventDefault();
   if (k === 'Escape') {
-    cancelDrawing(); endPick(); closeMenus(); hideDrawBar(); document.querySelectorAll('.modal').forEach(m => m.classList.remove('show'));
+    cancelDrawing(); endPick(); rpCalShow(false); closeMenus(); hideDrawBar(); document.querySelectorAll('.modal').forEach(m => m.classList.remove('show'));
     if ($('#grid').classList.contains('max')) toggleMaximize();
     return;
   }
@@ -2726,7 +2809,7 @@ function renderLayMenu() {
 function updateLayBtn() { $('#btnLayout').textContent = '▦ ' + layoutName(); }
 function saveLayouts() { LS.set('layouts', layouts); LS.set('curLayout', curLayout); }
 function loadLayout(id) {
-  if (R.on) { replayPause(); R.on = false; R.id++; $('#replayBar').classList.remove('show'); $('#rpBadge').style.display = 'none'; $('#btnReplay').classList.remove('on'); }
+  if (rpOpen) { replayPause(); endPick(); rpSeq++; if (R.on) { R.on = false; R.id++; } rpShow(false); $('#rpBadge').style.display = 'none'; }
   curLayout = id; saveLayouts();
   L = readLayout(id);
   updateLayBtn();
@@ -4016,7 +4099,7 @@ function renderMoreSheet() {
   $('#moreSheet').innerHTML = `<div class="grab"></div>
     <div class="mrow" data-m="alert">⏰ 알림 만들기</div>
     <div class="mrow" data-m="alerts">🔔 알림 목록${AL.list.filter(a => a.on).length ? ` · ${AL.list.filter(a => a.on).length}개 켜짐` : ''}</div>
-    <div class="mrow" data-m="replay">⏪ ${R.on ? '리플레이 종료' : '리플레이'}</div>
+    <div class="mrow" data-m="replay">⏪ ${rpOpen ? '리플레이 종료' : '리플레이'}</div>
     <div class="mrow" data-m="settings">⚙ 차트 설정</div>
     <div class="mrow" data-m="layout">▦ 레이아웃 · <b>${esc(layoutName())}</b></div>
     <div class="mrow" data-m="grid">⊞ 화면 분할 · ${n}칸</div>
@@ -4025,7 +4108,7 @@ function renderMoreSheet() {
 $('#moreSheet').addEventListener('click', e => {
   const r = e.target.closest('[data-m]'); if (!r) return;
   const m = r.dataset.m; closeSheets(); setView('chart');
-  if (m === 'replay') R.on ? exitReplay() : beginPick();
+  if (m === 'replay') rpOpen ? exitReplay() : beginPick();
   else if (m === 'alert') openAlertModal();
   else if (m === 'alerts') { setRTab('al'); setView('watch'); }
   else if (m === 'settings') openSetModal();

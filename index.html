@@ -146,9 +146,29 @@
   #dbDel{color:var(--down)}
   #dbDel{color:var(--down)}
   /* 리플레이 */
-  #replayBar{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);z-index:20;display:none;align-items:center;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px;box-shadow:0 4px 16px rgba(0,0,0,.3);white-space:nowrap}
-  #replayBar.show{display:flex}
+  #center.rp{display:flex;flex-direction:column;min-height:0}
+  #center.rp #grid{position:relative;inset:auto;flex:1 1 0;min-height:0}
+  #replayBar{position:relative;flex:none;z-index:27;display:none;align-items:center;gap:4px;min-height:38px;padding:3px 8px;background:var(--panel);border-top:1px solid var(--line);white-space:nowrap}
+  #center.rp #replayBar{display:flex}
+  #replayBar .vs{width:1px;height:20px;background:var(--line);margin:0 4px}
+  #replayBar button:disabled,#replayBar select:disabled{opacity:.35;cursor:default}
+  #rpModes{display:flex;gap:2px}
+  #rpModes button.on{background:var(--accent);color:#fff}
   #rpTime{font-variant-numeric:tabular-nums;color:var(--muted);margin:0 6px}
+  #rpExit{margin-left:auto}
+  #center.rp #drawBar.low{bottom:78px}
+  #rpCal{position:absolute;left:8px;bottom:calc(100% + 6px);width:264px;padding:10px;display:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+  #rpCal.show{display:block}
+  #rpCal .in{display:flex;gap:6px;margin-bottom:8px}
+  #rpCal .in input{min-width:0;font-variant-numeric:tabular-nums} #rpCalD{flex:1} #rpCalT{width:58px}
+  #rpCal .in input.bad{border-color:var(--down)}
+  #rpCal .in button{background:var(--accent);color:#fff}
+  #rpCal .nav{display:flex;align-items:center;margin-bottom:4px} #rpCal .nav b{flex:1;text-align:center}
+  #rpCal .days{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+  #rpCal .days span{color:var(--muted);font-size:11px;padding:2px 0}
+  #rpCal .days button{padding:6px 0;font-variant-numeric:tabular-nums}
+  #rpCal .days button:disabled{opacity:.3;cursor:default}
+  #rpCal .days button.sel{background:var(--accent);color:#fff}
   #hint{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:26;display:none;align-items:center;gap:6px;background:var(--accent);color:#fff;border-radius:6px;padding:6px 10px;white-space:nowrap}
   #hint.show{display:flex}
   #hint input{background:rgba(255,255,255,.15);border:0;border-radius:4px;color:#fff;padding:3px 6px}
@@ -223,7 +243,10 @@
   body.mobile #symBtn{font-size:15px;padding:5px 10px}
   body.mobile #price{font-size:15px;margin-left:4px;min-width:0}
   body.mobile #drawBar{top:auto;bottom:8px}
-  body.mobile #replayBar{bottom:8px}
+  body.mobile #replayBar{flex-wrap:wrap;padding:4px 6px;gap:2px 4px}
+  body.mobile #rpModes{flex:1 1 100%} body.mobile #rpModes button{flex:1;padding:7px 0;border:1px solid var(--line)}
+  body.mobile #replayBar .vs{display:none}
+  body.mobile #center.rp #drawBar{bottom:88px}
   body.mobile #toast{bottom:calc(70px + env(safe-area-inset-bottom))}
   body.mobile .menu{max-width:96vw}
   body.mobile #symPanel{position:fixed;inset:0!important;top:calc(46px + env(safe-area-inset-top))!important;width:auto;max-height:none;border-radius:0;z-index:45}
@@ -433,6 +456,8 @@
     </div>
     <div id="hint"><span id="hintText"></span><span id="hintExtra"></span><button id="hintCancel">취소</button></div>
     <div id="replayBar">
+      <div id="rpModes"><button data-rm="click">클릭</button><button data-rm="random">랜덤</button><button data-rm="cal">날짜</button></div>
+      <span class="vs"></span>
       <button id="rpPlay" title="재생/일시정지">▶</button>
       <button id="rpStep" title="한 봉 앞으로 (Shift+→)">⏭</button>
       <select id="rpSpeed" title="속도">
@@ -440,8 +465,12 @@
         <option value="2">2봉/초</option><option value="5">5봉/초</option><option value="10">10봉/초</option>
       </select>
       <span id="rpTime"></span>
-      <button id="rpPick" title="다른 시작 지점 선택">↺ 시점</button>
       <button id="rpExit" title="리플레이 종료">✕ 종료</button>
+      <div id="rpCal">
+        <div class="in"><input type="text" id="rpCalD" inputmode="numeric" autocomplete="off" placeholder="2026-01-01"><input type="text" id="rpCalT" inputmode="numeric" autocomplete="off" placeholder="00:00"><button id="rpCalGo">시작</button></div>
+        <div class="nav"><button data-nav="-12">«</button><button data-nav="-1">‹</button><b></b><button data-nav="1">›</button><button data-nav="12">»</button></div>
+        <div class="days"></div>
+      </div>
     </div>
   </div>
   <div id="right">
