@@ -2289,7 +2289,7 @@ $('#dsTpl').addEventListener('change', e => {
 
 
 // ───────── 단축키 (트레이딩뷰와 같게) ─────────
-const ALT_KEYS = { KeyT: 'segment', KeyH: 'horizontalStraightLine', KeyJ: 'horizontalRayLine', KeyV: 'verticalStraightLine', KeyC: 'crossLine', KeyF: 'fibonacciLine' };
+const ALT_KEYS = { KeyT: 'segment', KeyH: 'horizontalStraightLine', KeyJ: 'horizontalRayLine', KeyV: 'verticalStraightLine', KeyC: 'crossLine', KeyF: 'fibonacciLine', KeyZ: 'barCount' };
 const ALT_SHIFT_KEYS = { KeyR: 'rectBox' };
 const isTyping = e => { const t = (e.target.tagName || '').toLowerCase(); return t === 'input' || t === 'select' || t === 'textarea' || e.target.isContentEditable; };
 const overlayOpen = () => !!document.querySelector('.modal.show') || $('#symPanel').classList.contains('show') || $('#tfInput').classList.contains('show');
