@@ -956,7 +956,7 @@ function rangeFigs(kind) {
       figs.push(ln({ x: x0, y: c[0].y }, { x: x1, y: c[0].y }, { color: col, size: 2 }), ln({ x: x0, y: c[1].y }, { x: x1, y: c[1].y }, { color: col, size: 2 }),
         ln({ x: mx, y: c[0].y }, { x: mx, y: c[1].y }, { color: col, size: 2 }), arrowHead({ x: mx, y: c[0].y }, { x: mx, y: c[1].y }, col, 9));
       const pp = precisionOf(chart), d = p1.value - p0.value, ticks = Math.round(d * Math.pow(10, pp));
-      figs.push(lightBox(mx, up ? y0 - 8 : y1 + 8, [`${sgn(d, pp)} (${sgn(pct(p0.value, p1.value))}%) ${ticks > 0 ? '+' : ''}${ticks.toLocaleString('en-US')}`], up ? 'bottom' : 'top', bounding));
+      if (isSel(o) || (window.TOOL_CTX || {}).hoverId === o.id) figs.push(lightBox(mx, up ? y0 - 8 : y1 + 8, [`${sgn(d, pp)} (${sgn(pct(p0.value, p1.value))}%) ${ticks > 0 ? '+' : ''}${ticks.toLocaleString('en-US')}`], up ? 'bottom' : 'top', bounding));
     } else {
       figs.push(ln({ x: c[0].x, y: y0 }, { x: c[0].x, y: y1 }, { color: col, size: 2 }), ln({ x: c[1].x, y: y0 }, { x: c[1].x, y: y1 }, { color: col, size: 2 }),
         ln({ x: c[0].x, y: my }, { x: c[1].x, y: my }, { color: col, size: 2 }), arrowHead({ x: c[0].x, y: my }, { x: c[1].x, y: my }, col, 9));

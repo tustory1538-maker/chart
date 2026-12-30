@@ -988,7 +988,11 @@ class Cell {
     };
     this.cv.addEventListener('pointerdown', () => { if (this.curCls) pressing = true; });
     window.addEventListener('pointerup', () => { pressing = false; });
-    this.cv.addEventListener('pointerleave', () => { if (!pressing) setCur(null); });
+    this.cv.addEventListener('pointerleave', () => { if (!pressing) setCur(null);
+      if (!TOOL_CTX.hoverId || pressing) return;
+      clearHoverId(); this.hoverOv = null; // 차트 밖으로 바로 나가도 다시 들어오면 또 뜨게
+      try { this.chart.getChartStore().setHoverOverlayInfo({ paneId: '', overlay: null, figureType: 'none', figureKey: '', figureIndex: -1, attrsIndex: -1 }, () => {}, () => {}); } catch {}
+    });
     // 마우스 휠 클릭: 커서 아래 작도 삭제
     this.cv.addEventListener('mousedown', e => {
       if (e.button !== 1) return;
@@ -1210,8 +1214,8 @@ class Cell {
       onRightClick: e => { e.preventDefault && e.preventDefault(); lastOvRC = Date.now(); rcOverlay = { cell: this, id: e.overlay.id }; },
       onClick: () => { lastOvTap = Date.now(); },
       onDoubleClick: e => { lastOvTap = Date.now(); if (e.overlay.currentStep !== -1) return; showDrawBar(this, e.overlay); openDrawSettings(); },
-      onMouseEnter: e => { this.hoverOv = e.overlay.id; },
-      onMouseLeave: e => { if (this.hoverOv === e.overlay.id) this.hoverOv = null; },
+      onMouseEnter: e => { this.hoverOv = e.overlay.id; setHoverId(this, e.overlay, true); },
+      onMouseLeave: e => { if (this.hoverOv === e.overlay.id) this.hoverOv = null; setHoverId(this, e.overlay, false); },
       onSelected: e => { lastOvTap = Date.now(); if (e.overlay.currentStep === -1) showDrawBar(this, e.overlay); else sel = { cell: this, id: e.overlay.id }; },
       onDeselected: e => { if (sel && (!e.overlay || e.overlay.id === sel.id)) hideDrawBar(); }
     };
@@ -2001,6 +2005,15 @@ function clearChartSel(cell) { try { cell.chart.getChartStore().setClickOverlayI
 }, true));
 // 차트에서 끄는 동안엔 위에 떠 있는 작도 툴바 등이 마우스를 가로채지 않게
 ['pointerup', 'pointercancel'].forEach(t => window.addEventListener(t, () => document.body.classList.remove('cvdrag'), true));
+// 가격 범위: 커서를 올린 동안 값 상자 표시
+let hoverPT = 'mouse';
+['pointerdown', 'pointermove'].forEach(t => window.addEventListener(t, e => { hoverPT = e.pointerType; if (hoverPT === 'touch') clearHoverId(); }, true));
+function clearHoverId() { const id = TOOL_CTX.hoverId; if (id) cells.forEach(c => { const o = c.chart.getOverlays({ id })[0]; if (o) setHoverId(c, o, false); }); TOOL_CTX.hoverId = null; }
+function setHoverId(cell, o, on) {
+  if (o.name !== 'priceRange' || (on && hoverPT === 'touch')) return; // 손가락은 올려두는 게 없으니 눌러서 선택했을 때만
+  if (on) TOOL_CTX.hoverId = o.id; else if (TOOL_CTX.hoverId === o.id) TOOL_CTX.hoverId = null; else return;
+  const r = cell.chart.getOverlays({ id: o.id })[0]; if (r) cell.chart.overrideOverlay({ id: o.id, extendData: { ...r.extendData } });
+}
 function setSelId(id) {
   const prev = TOOL_CTX.selId; if (prev === id) return;
   TOOL_CTX.selId = id;
